@@ -712,9 +712,10 @@ packages:
   mnn_engine:
     dependency: "direct main"
     description:
-      path: "../mnn_engine"
-      relative: true
-    source: path
+      name: mnn_engine
+      sha256: b663c8e14959178b40fbd1d5c0049e04829e1c6124f4abddfe2e13727d3ede42
+      url: "https://pub.flutter-io.cn"
+    source: hosted
     version: "0.2.2"
   nested:
     dependency: transitive
