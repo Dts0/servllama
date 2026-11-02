@@ -6,6 +6,7 @@ import 'package:servllama/features/assistants/widgets/reasoning_level_icon.dart'
 import 'package:servllama/features/assistants/widgets/reasoning_level_picker.dart';
 import 'package:servllama/features/chat/models/chat_model_icon_data.dart';
 import 'package:servllama/features/chat/widgets/chat_image_widgets.dart';
+import 'package:servllama/features/chat/widgets/chat_context_usage_ring.dart';
 import 'package:servllama/features/search/widgets/search_provider_icon.dart';
 import 'package:servllama/l10n/l10n.dart';
 import 'package:servllama/shared/widgets/ai_identity_icon.dart';
@@ -38,6 +39,7 @@ class ChatInputBar extends StatelessWidget {
     this.searchEnabled = false,
     this.searchProvider,
     this.onOpenSearch,
+    this.contextIndicator = const ChatContextUsageRing(),
   });
 
   final TextEditingController controller;
@@ -69,6 +71,8 @@ class ChatInputBar extends StatelessWidget {
   final bool searchEnabled;
   final WebSearchProvider? searchProvider;
   final VoidCallback? onOpenSearch;
+
+  final Widget contextIndicator;
 
   @override
   Widget build(BuildContext context) {
@@ -132,8 +136,8 @@ class ChatInputBar extends StatelessWidget {
                     contentPadding: const EdgeInsets.fromLTRB(14, 10, 0, 10),
                   ),
                 ),
-                Row(
-                  children: [
+                _ComposerActions(
+                  leading: [
                     IconButton(
                       key: const Key('chat_server_toggle_button'),
                       tooltip: isServerRunning ? l.serverStop : l.serverStart,
@@ -216,7 +220,8 @@ class ChatInputBar extends StatelessWidget {
                               size: 20,
                             ),
                     ),
-                    const Spacer(),
+                  ],
+                  trailing: [
                     IconButton(
                       key: const Key('chat_gallery_button'),
                       tooltip: canAttachImages
@@ -274,6 +279,7 @@ class ChatInputBar extends StatelessWidget {
                         );
                       },
                     ),
+                    contextIndicator,
                   ],
                 ),
               ],
@@ -308,4 +314,23 @@ class _ModelSelectorGlyph extends StatelessWidget {
       framed: false,
     );
   }
+}
+
+/// Keep full touch targets on narrow screens by moving the send controls
+/// to a second row when reasoning, search and context are all visible.
+class _ComposerActions extends StatelessWidget {
+  const _ComposerActions({required this.leading, required this.trailing});
+
+  final List<Widget> leading;
+  final List<Widget> trailing;
+
+  @override
+  Widget build(BuildContext context) => OverflowBar(
+    alignment: MainAxisAlignment.spaceBetween,
+    overflowAlignment: OverflowBarAlignment.end,
+    children: [
+      Row(mainAxisSize: MainAxisSize.min, children: leading),
+      Row(mainAxisSize: MainAxisSize.min, children: trailing),
+    ],
+  );
 }

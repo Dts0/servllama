@@ -17,6 +17,22 @@ void main() {
   });
   tearDown(() => fixture.close());
 
+  test('recovers an old draft once without sending it', () async {
+    await fixture.database.execute(
+      'CREATE TABLE chat_drafts (key TEXT PRIMARY KEY, content TEXT)',
+    );
+    await fixture.database.execute(
+      "INSERT INTO chat_drafts VALUES('draft:assistant','unsent')",
+    );
+    final chat = ChatProvider(repository: fixture.repository);
+    addTearDown(chat.dispose);
+    chat.bind(fixture.assistants, fixture.runtime);
+    await chat.load(preloadMessages: false);
+    expect(chat.inputText, 'unsent');
+    expect(chat.sessions, isEmpty);
+    expect(await fixture.repository.legacyInputs(), isEmpty);
+  });
+
   test(
     'sending commits the question, streamed reasoning and reply together with ownership',
     () async {

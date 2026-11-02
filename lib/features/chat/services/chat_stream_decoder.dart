@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:servllama/features/assistants/models/assistant.dart';
 import 'package:servllama/features/chat/models/ai_turn.dart';
+import 'package:servllama/features/chat/models/generation_metrics.dart';
 import 'package:servllama/features/chat/models/stream_chunk.dart';
 import 'package:servllama/features/chat/services/stream_chunk_emitter.dart';
 
@@ -16,7 +17,10 @@ class ChatStreamDecoder {
   final _ended = <int>{};
   final _callIds = <String>{};
   final _closedBlocks = <int>{};
-  int _input = 0, _output = 0;
+  int? _input, _output, _cached;
+  GenerationMetrics? _timings;
+  Usage get _usage =>
+      Usage(inputTokens: _input ?? 0, outputTokens: _output ?? 0);
   String? _finish;
 
   String _blockId(int index) => '${_emitter.scope}:block:$index';
@@ -25,16 +29,29 @@ class ChatStreamDecoder {
     final chunks = <StreamChunk>[];
     switch (protocol) {
       case AiProtocol.openai:
+        if (data.containsKey('timings')) {
+          _timings = GenerationMetrics.fromTimings(data['timings']);
+        }
         final usage = data['usage'] as Map?;
         if (usage != null) {
-          _input = (usage['prompt_tokens'] as int?) ?? _input;
-          _output = (usage['completion_tokens'] as int?) ?? _output;
-          chunks.add(Usage(inputTokens: _input, outputTokens: _output));
+          _input =
+              GenerationMetrics.tokenCount(usage['prompt_tokens']) ?? _input;
+          _output =
+              GenerationMetrics.tokenCount(usage['completion_tokens']) ??
+              _output;
+          final details = usage['prompt_tokens_details'];
+          if (details is Map) {
+            _cached =
+                GenerationMetrics.tokenCount(details['cached_tokens']) ??
+                _cached;
+          }
+          chunks.add(_usage);
         }
         for (final choice
             in (data['choices'] as List? ?? []).whereType<Map>().take(1)) {
           _finish = choice['finish_reason'] as String? ?? _finish;
-          final delta = choice['delta'] as Map? ?? {};
+          final delta =
+              choice['delta'] as Map? ?? choice['message'] as Map? ?? {};
           // A packet with both channels does not encode their relative order.
           chunks.addAll(
             _emitter.reasoning(delta['reasoning_content'] as String? ?? ''),
@@ -81,9 +98,16 @@ class ChatStreamDecoder {
         final index = data['index'] as int? ?? 0;
         switch (data['type']) {
           case 'message_start':
-            _input =
-                data['message']?['usage']?['input_tokens'] as int? ?? _input;
-            chunks.add(Usage(inputTokens: _input, outputTokens: _output));
+            final usage = data['message']?['usage'] as Map?;
+            final fresh = GenerationMetrics.tokenCount(usage?['input_tokens']);
+            _cached = GenerationMetrics.tokenCount(
+              usage?['cache_read_input_tokens'],
+            );
+            final created = GenerationMetrics.tokenCount(
+              usage?['cache_creation_input_tokens'],
+            );
+            if (fresh != null) _input = fresh + (_cached ?? 0) + (created ?? 0);
+            chunks.add(_usage);
           case 'content_block_start':
             if (_parts.containsKey(index)) {
               throw const FormatException('Repeated content block');
@@ -147,16 +171,28 @@ class ChatStreamDecoder {
             _closeBlock(index, chunks);
           case 'message_delta':
             _finish = data['delta']?['stop_reason'] as String? ?? _finish;
-            _output = data['usage']?['output_tokens'] as int? ?? _output;
-            chunks.add(Usage(inputTokens: _input, outputTokens: _output));
+            _output =
+                GenerationMetrics.tokenCount(data['usage']?['output_tokens']) ??
+                _output;
+            chunks.add(_usage);
           case 'message_stop':
             _finish ??= 'end_turn';
         }
       case AiProtocol.gemini:
         if (data['usageMetadata'] case final Map usage) {
-          _input = usage['promptTokenCount'] as int? ?? _input;
-          _output = usage['candidatesTokenCount'] as int? ?? _output;
-          chunks.add(Usage(inputTokens: _input, outputTokens: _output));
+          _input =
+              GenerationMetrics.tokenCount(usage['promptTokenCount']) ?? _input;
+          _cached =
+              GenerationMetrics.tokenCount(usage['cachedContentTokenCount']) ??
+              _cached;
+          final candidates = GenerationMetrics.tokenCount(
+            usage['candidatesTokenCount'],
+          );
+          final thoughts = GenerationMetrics.tokenCount(
+            usage['thoughtsTokenCount'],
+          );
+          if (candidates != null) _output = candidates + (thoughts ?? 0);
+          chunks.add(_usage);
         }
         for (final candidate
             in (data['candidates'] as List? ?? []).whereType<Map>().take(1)) {
@@ -289,10 +325,27 @@ class ChatStreamDecoder {
         _closeCall(index, chunks);
       }
     }
-    chunks.add(Usage(inputTokens: _input, outputTokens: _output));
+    chunks.add(_usage);
     chunks.add(
       Finish(
         stopReason: _finish!,
+        generationMetrics:
+            const {
+              'stop',
+              'length',
+              'tool_calls',
+              'end_turn',
+              'max_tokens',
+              'tool_use',
+              'STOP',
+              'MAX_TOKENS',
+            }.contains(_finish)
+            ? (_timings ?? const GenerationMetrics()).withUsage(
+                inputTokens: _input,
+                outputTokens: _output,
+                cachedInputTokens: _cached,
+              )
+            : null,
         providerParts: List.unmodifiable(_parts.values),
       ),
     );

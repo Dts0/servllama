@@ -1,3 +1,4 @@
+import 'package:servllama/features/chat/models/generation_metrics.dart';
 import 'package:hive/hive.dart';
 import 'package:servllama/features/chat/models/message_author.dart';
 
@@ -15,6 +16,7 @@ class ChatMessageVersionRecord {
     this.modelName,
     this.runId,
     this.author,
+    this.generationMetrics,
     String? reasoningContent,
     List<MessagePart>? parts,
     this.imageFilePaths = const [],
@@ -39,6 +41,7 @@ class ChatMessageVersionRecord {
 
   final String? runId;
   final MessageAuthor? author;
+  final GenerationMetrics? generationMetrics;
   final List<MessagePart>? _parts;
   final String _bodyText;
   final String? _bodyReasoning;

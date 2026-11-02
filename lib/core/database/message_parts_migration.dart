@@ -14,7 +14,33 @@ Future<void> migrateMessageParts(
   await db.customStatement('PRAGMA foreign_keys = OFF');
   try {
     await db.transaction(() async {
-      if (from < 2) await migrator.deleteTable('chat_drafts');
+      // The dev_gui v2 schema retained drafts and already stored per-revision
+      // metrics. Upstream v2 omitted both. Add the missing column before
+      // Drift rebuilds the table, in the same transaction as part conversion.
+      final columns = await db.query('PRAGMA table_info(message_revisions)');
+      if (!columns.any(
+        (row) => row.read<String>('name') == 'generation_metrics',
+      )) {
+        await migrator.addColumn(
+          db.messageRevisions,
+          db.messageRevisions.generationMetrics,
+        );
+      }
+      // Keep outstanding dev_gui inputs and their original owner foreign keys
+      // until the user first opens the corresponding composer. Upstream v1
+      // had a different discarded format and v2 has no drafts table.
+      final keepDrafts =
+          from == 2 &&
+          columns.any(
+            (row) => row.read<String>('name') == 'generation_metrics',
+          ) &&
+          (await db.query(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_drafts'",
+          )).isNotEmpty &&
+          (await db.query('SELECT 1 FROM chat_drafts LIMIT 1')).isNotEmpty;
+      if (!keepDrafts) {
+        await db.customStatement('DROP TABLE IF EXISTS chat_drafts');
+      }
       await migrator.addColumn(db.messageRevisions, db.messageRevisions.parts);
 
       // Bound memory while retaining every revision, including unselected ones.

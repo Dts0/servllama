@@ -1,3 +1,4 @@
+import 'package:servllama/features/chat/models/generation_metrics.dart';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -105,6 +106,7 @@ class ChatRecordStore {
         content: m.content,
         createdAt: m.createdAt,
         modelName: m.modelName,
+        generationMetrics: m.generationMetrics,
         reasoningContent: m.reasoningContent,
         parts: m.parts,
         imageFilePaths: m.imageFilePaths,
@@ -151,10 +153,10 @@ class ChatRecordStore {
             [v.messageId],
           )).single.read<int>('next');
     await db.execute(
-      'INSERT INTO message_revisions(id,message_id,position,run_id,is_draft,created_at,parts,model_name,author) '
-      'VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET '
+      'INSERT INTO message_revisions(id,message_id,position,run_id,is_draft,created_at,parts,model_name,author,generation_metrics) '
+      'VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET '
       'is_draft=excluded.is_draft,parts=excluded.parts,'
-      'model_name=excluded.model_name,author=excluded.author,run_id=excluded.run_id,created_at=excluded.created_at',
+      'model_name=excluded.model_name,author=excluded.author,generation_metrics=excluded.generation_metrics,run_id=excluded.run_id,created_at=excluded.created_at',
       [
         v.id,
         v.messageId,
@@ -172,6 +174,9 @@ class ChatRecordStore {
         ),
         v.modelName,
         v.author == null ? null : jsonEncode(v.author!.toJson()),
+        v.generationMetrics == null
+            ? null
+            : jsonEncode(v.generationMetrics!.toJson()),
       ],
     );
     await db.execute('DELETE FROM revision_attachments WHERE revision_id=?', [
@@ -237,6 +242,7 @@ class ChatRecordStore {
         runId: v.runId,
         author: v.author,
         modelName: v.modelName,
+        generationMetrics: v.generationMetrics,
         reasoningContent: v.reasoningContent,
         parts: v.parts,
         imageFilePaths: v.imageFilePaths,
@@ -266,6 +272,7 @@ class ChatRecordStore {
     List<String> images,
   ) {
     final author = r.readNullable<String>('author');
+    final metrics = r.readNullable<String>('generation_metrics');
     return ChatMessageVersionRecord(
       id: r.read<String>('id'),
       messageId: r.read<String>('message_id'),
@@ -273,6 +280,9 @@ class ChatRecordStore {
       parts: MessagePart.decode(r.read<String>('parts')),
       createdAt: DateTime.fromMillisecondsSinceEpoch(r.read<int>('created_at')),
       modelName: r.readNullable<String>('model_name'),
+      generationMetrics: metrics == null
+          ? null
+          : GenerationMetrics.fromJson(jsonDecode(metrics)),
       author: author == null
           ? null
           : MessageAuthor.fromJson(jsonDecode(author)),

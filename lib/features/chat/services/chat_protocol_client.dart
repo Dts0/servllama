@@ -430,7 +430,8 @@ class ChatProtocolClient {
       channel: LogChannel.client,
       fields: fields,
     );
-    int? status, firstOutputMs;
+    int? status, firstOutputMs, firstOutputUs;
+    var streaming = true;
     var completed = false, inputTokens = 0, outputTokens = 0;
     Object? failure;
     try {
@@ -446,12 +447,14 @@ class ChatProtocolClient {
         maxTokens: maxTokens,
         reasoningLevel: reasoningLevel,
         onStatus: (value) => status = value,
+        onNonStreaming: () => streaming = false,
       )) {
         if (firstOutputMs == null &&
             (event is TextDelta ||
                 event is ReasoningDelta ||
                 event is ToolCallStart)) {
           firstOutputMs = watch.elapsedMilliseconds;
+          firstOutputUs = watch.elapsedMicroseconds;
           _logger.event(
             'client.request.first_output',
             channel: LogChannel.client,
@@ -462,7 +465,21 @@ class ChatProtocolClient {
           inputTokens = event.inputTokens;
           outputTokens = event.outputTokens;
         }
-        yield event;
+        if (event is Finish && event.generationMetrics != null && streaming) {
+          final first = firstOutputUs;
+          yield Finish(
+            providerParts: event.providerParts,
+            stopReason: event.stopReason,
+            generationMetrics: event.generationMetrics!.withEstimates(
+              firstTokenMilliseconds: first == null ? null : first / 1000,
+              outputMilliseconds: first == null
+                  ? null
+                  : (watch.elapsedMicroseconds - first) / 1000,
+            ),
+          );
+        } else {
+          yield event;
+        }
       }
       completed = true;
     } catch (error) {
@@ -508,6 +525,7 @@ class ChatProtocolClient {
     int? maxTokens,
     ReasoningLevel reasoningLevel = ReasoningLevel.auto,
     required void Function(int?) onStatus,
+    required void Function() onNonStreaming,
   }) async* {
     c.validate();
     final path = switch (c.protocol) {
@@ -555,7 +573,22 @@ class ChatProtocolClient {
     }
     final decoder = ChatStreamDecoder(c.protocol);
     var doneMarker = false;
-    await for (final event in decodeServerEvents(body.stream)) {
+    final isJson =
+        response.headers
+            .value('content-type')
+            ?.toLowerCase()
+            .contains('application/json') ??
+        false;
+    if (isJson) onNonStreaming();
+    final events = isJson && c.protocol == AiProtocol.openai
+        ? Stream<ServerEvent>.fromFuture(
+            utf8.decoder
+                .bind(body.stream)
+                .join()
+                .then((text) => ServerEvent(text)),
+          )
+        : decodeServerEvents(body.stream);
+    await for (final event in events) {
       if (cancelToken.isCancelled) throw cancelToken.cancelError!;
       if (event.data == '[DONE]') {
         doneMarker = true;

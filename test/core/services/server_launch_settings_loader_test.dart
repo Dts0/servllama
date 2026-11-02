@@ -18,6 +18,18 @@ void main() {
   });
 
   test('fresh configuration uses the application defaults', () async {
+    test('persists 256K without changing GPU', () async {
+      await loader.save(
+        const ServerLaunchSettings(
+          contextSize: 262144,
+          llamaCppBackend: LlamaCppBackend.hexagon,
+        ),
+      );
+      final settings = await loader.load();
+      expect(settings.contextSize, 262144);
+      expect(settings.llamaCppBackend, LlamaCppBackend.hexagon);
+    });
+
     final settings = await loader.load();
     expect(settings.host, '127.0.0.1');
     expect(settings.port, ServerLaunchSettings.defaultPort);

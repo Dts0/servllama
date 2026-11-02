@@ -1,4 +1,5 @@
 import 'package:servllama/features/chat/models/ai_turn.dart';
+import 'package:servllama/features/chat/models/generation_metrics.dart';
 
 /// Provider-independent events. Series IDs are request-scoped, stable even
 /// when a vendor supplies a tool call ID late, and separate from execution IDs.
@@ -76,7 +77,12 @@ final class Usage extends StreamChunk {
 /// One provider response finished, not the whole multi-round Agent run.
 /// Opaque parts preserve vendor signatures/state for subsequent requests.
 final class Finish extends StreamChunk {
-  const Finish({required this.stopReason, this.providerParts = const []});
+  const Finish({
+    required this.stopReason,
+    this.providerParts = const [],
+    this.generationMetrics,
+  });
+  final GenerationMetrics? generationMetrics;
   final String stopReason;
   final List<Map<String, dynamic>> providerParts;
 }

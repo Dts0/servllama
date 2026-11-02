@@ -1,3 +1,4 @@
+import 'package:servllama/features/chat/models/generation_metrics.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -70,6 +71,8 @@ class LlamaChatApiClient {
     required List<ChatMessageRecord> messages,
     required CancelToken cancelToken,
   }) async* {
+    final watch = Stopwatch()..start();
+    int? firstOutputUs;
     Response<ResponseBody> response;
     try {
       response = await _dio.post<ResponseBody>(
@@ -77,6 +80,7 @@ class LlamaChatApiClient {
         data: <String, dynamic>{
           'model': modelId,
           'stream': true,
+          'stream_options': {'include_usage': true},
           'messages': await _serializeMessages(messages),
         },
         cancelToken: cancelToken,
@@ -100,6 +104,53 @@ class LlamaChatApiClient {
       );
     }
 
+    if (response.headers
+            .value('content-type')
+            ?.toLowerCase()
+            .contains('application/json') ??
+        false) {
+      final decoded = jsonDecode(await _readResponseBody(body));
+      if (cancelToken.isCancelled) return;
+      if (decoded is! Map<String, dynamic>) {
+        throw const LlamaChatApiException('Invalid completion response');
+      }
+      final error = _messageFromBody(decoded);
+      if (decoded['error'] != null) {
+        throw LlamaChatApiException(error ?? 'Request failed');
+      }
+      final parsed = _parseSseLine('data: ${jsonEncode(decoded)}');
+      if (parsed == null || cancelToken.isCancelled) return;
+      final emitter = StreamChunkEmitter();
+      for (final chunk in [
+        ...emitter.reasoning(parsed.reasoning),
+        ...emitter.text(parsed.content),
+        ...emitter.close(),
+      ]) {
+        yield chunk;
+      }
+      if (!cancelToken.isCancelled) {
+        yield Finish(
+          stopReason: parsed.stopReason ?? 'stop',
+          generationMetrics: parsed.unsuccessfulFinish ? null : parsed.metrics,
+        );
+      }
+      return;
+    }
+
+    GenerationMetrics? metrics;
+    var unsuccessfulFinish = false;
+    GenerationMetrics? completedMetrics() {
+      final first = firstOutputUs;
+      return unsuccessfulFinish
+          ? null
+          : metrics?.withEstimates(
+              firstTokenMilliseconds: first == null ? null : first / 1000,
+              outputMilliseconds: first == null
+                  ? null
+                  : (watch.elapsedMicroseconds - first) / 1000,
+            );
+    }
+
     // A stateful decoder is required: multi-byte UTF-8 sequences can be
     // split across network chunks. LineSplitter also emits a trailing line
     // that lacks a final newline when the stream closes.
@@ -115,12 +166,36 @@ class LlamaChatApiClient {
         if (parsed == null) {
           continue;
         }
+        if (cancelToken.isCancelled) return;
         if (parsed.isDone) {
           for (final chunk in emitter.close()) {
             yield chunk;
           }
-          yield Finish(stopReason: stopReason ?? 'stop');
+          yield Finish(
+            stopReason: stopReason ?? 'stop',
+            generationMetrics: completedMetrics(),
+          );
           return;
+        }
+        final usage = parsed.metrics;
+        if (parsed.hasTimings) {
+          metrics = (usage ?? const GenerationMetrics()).withUsage(
+            inputTokens: usage?.inputTokens ?? metrics?.inputTokens,
+            outputTokens: usage?.outputTokens ?? metrics?.outputTokens,
+            cachedInputTokens:
+                usage?.cachedInputTokens ?? metrics?.cachedInputTokens,
+          );
+        }
+        if (usage != null) {
+          metrics = (metrics ?? const GenerationMetrics()).withUsage(
+            inputTokens: usage.inputTokens,
+            outputTokens: usage.outputTokens,
+            cachedInputTokens: usage.cachedInputTokens,
+          );
+        }
+        if (parsed.unsuccessfulFinish) unsuccessfulFinish = true;
+        if (parsed.content.isNotEmpty || parsed.reasoning.isNotEmpty) {
+          firstOutputUs ??= watch.elapsedMicroseconds;
         }
         for (final chunk in emitter.reasoning(parsed.reasoning)) {
           yield chunk;
@@ -137,7 +212,10 @@ class LlamaChatApiClient {
         for (final chunk in emitter.close()) {
           yield chunk;
         }
-        yield Finish(stopReason: stopReason);
+        yield Finish(
+          stopReason: stopReason,
+          generationMetrics: completedMetrics(),
+        );
       }
     } on DioException catch (error) {
       if (CancelToken.isCancel(error)) {
@@ -158,7 +236,7 @@ class LlamaChatApiClient {
       return null;
     }
     if (payload == '[DONE]') {
-      return const _ParsedSseLine.done();
+      return const _ParsedSseLine(isDone: true);
     }
 
     final Object? decoded;
@@ -173,9 +251,21 @@ class LlamaChatApiClient {
       return null;
     }
 
+    if (decoded['error'] != null) {
+      throw LlamaChatApiException(
+        _messageFromBody(decoded) ?? 'Request failed',
+      );
+    }
+    final hasTimings = decoded.containsKey('timings');
+    final metrics = GenerationMetrics.fromResponse(
+      timings: decoded['timings'],
+      usage: decoded['usage'],
+    );
     final choices = decoded['choices'];
     if (choices is! List || choices.isEmpty) {
-      return null;
+      return metrics != null
+          ? _ParsedSseLine(metrics: metrics, hasTimings: hasTimings)
+          : null;
     }
 
     final choice = choices.first;
@@ -210,7 +300,10 @@ class LlamaChatApiClient {
     }
 
     final stopReason = normalized['finish_reason'] as String?;
-    if (content.isEmpty && reasoningContent.isEmpty && stopReason == null) {
+    if (content.isEmpty &&
+        reasoningContent.isEmpty &&
+        stopReason == null &&
+        metrics == null) {
       return null;
     }
 
@@ -218,6 +311,8 @@ class LlamaChatApiClient {
       content: content,
       reasoning: reasoningContent,
       stopReason: stopReason,
+      metrics: metrics,
+      hasTimings: hasTimings,
     );
   }
 
@@ -362,13 +457,14 @@ class _ParsedSseLine {
     this.content = '',
     this.reasoning = '',
     this.stopReason,
-  }) : isDone = false;
-  const _ParsedSseLine.done()
-    : isDone = true,
-      stopReason = null,
-      content = '',
-      reasoning = '';
+    this.metrics,
+    this.hasTimings = false,
+    this.isDone = false,
+  });
   final String content, reasoning;
   final String? stopReason;
-  final bool isDone;
+  final bool isDone, hasTimings;
+  final GenerationMetrics? metrics;
+  bool get unsuccessfulFinish =>
+      stopReason != null && !const {'stop', 'length'}.contains(stopReason);
 }

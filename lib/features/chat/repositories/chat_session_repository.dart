@@ -65,6 +65,28 @@ class ChatSessionRepository {
     }
   }
 
+  // This table only exists for an upgrade with pending dev_gui inputs.
+  // New inputs follow main's in-memory behavior.
+  Future<Map<String, String>> legacyInputs() async {
+    final db = _injected ?? AppDatabase.current;
+    if (db == null) return const {};
+    if ((await db.query(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_drafts'",
+    )).isEmpty) {
+      return const {};
+    }
+    return {
+      for (final row in await db.query('SELECT key,content FROM chat_drafts'))
+        row.read<String>('key'): row.read<String>('content'),
+    };
+  }
+
+  Future<void> consumeLegacyInput(String key) async {
+    final db = _injected ?? AppDatabase.current;
+    if (db == null) return;
+    await db.execute('DELETE FROM chat_drafts WHERE key=?', [key]);
+  }
+
   Future<List<ChatSessionRecord>> loadSessions() async =>
       ChatRecordStore(await database).sessions();
   Future<int> countUsingConnection(

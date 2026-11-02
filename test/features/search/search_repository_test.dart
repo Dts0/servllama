@@ -20,6 +20,9 @@ class _PublishedDatabase extends AppDatabase {
     onCreate: (m) async {
       await m.createAll();
       await m.deleteTable('search_services');
+      await customStatement(
+        'ALTER TABLE message_revisions DROP COLUMN generation_metrics',
+      );
     },
   );
 }
@@ -71,7 +74,7 @@ void main() {
         (await db.query(
           'PRAGMA user_version',
         )).single.read<int>('user_version'),
-        4,
+        db.schemaVersion,
       );
       final assistants = (await db.query(
         'SELECT config FROM assistants ORDER BY id',

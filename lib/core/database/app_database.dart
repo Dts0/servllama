@@ -140,6 +140,7 @@ class MessageRevisions extends Table {
   TextColumn get parts => text().withDefault(const Constant('[]'))();
   TextColumn get modelName => text().nullable()();
   TextColumn get author => text().nullable()();
+  TextColumn get generationMetrics => text().nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -324,12 +325,14 @@ class AppDatabase extends _$AppDatabase {
   }();
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, from, to) async {
       if (from < 3) {
         await migrateMessageParts(this, m, from: from);
+      } else if (from < 5) {
+        await m.addColumn(messageRevisions, messageRevisions.generationMetrics);
       }
       if (from < 4) await m.createTable(searchServices);
     },

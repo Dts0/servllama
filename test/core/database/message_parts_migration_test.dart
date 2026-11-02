@@ -114,6 +114,59 @@ void main() {
     createdAt,
   ]);
 
+  test(
+    'dev_gui v2 keeps per-revision stats while converting history',
+    () async {
+      await previous.customStatement(
+        'ALTER TABLE message_revisions ADD COLUMN generation_metrics TEXT',
+      );
+      await previous.customStatement(
+        'CREATE TABLE chat_drafts (key TEXT PRIMARY KEY, content TEXT)',
+      );
+      await seed();
+      await previous.execute(
+        'UPDATE message_revisions SET generation_metrics=? WHERE id=?',
+        ['{"input_tokens":23,"output_tokens":74}', 'v'],
+      );
+      final db = await upgrade();
+      await db.validateDatabaseSchema(
+        options: const ValidationOptions(validateDropped: true),
+      );
+      final original = (await ChatRecordStore(db).version('v'))!;
+      expect(original.content, '原始正文 🦙\n\n第二段');
+      expect(original.reasoningContent, '先核对资料。');
+      expect(original.generationMetrics!.inputTokens, 23);
+      expect(original.generationMetrics!.outputTokens, 74);
+      expect(await db.query('PRAGMA foreign_key_check'), isEmpty);
+    },
+  );
+
+  test('dev_gui pending inputs stay private and survive the upgrade', () async {
+    await previous.execute(
+      'ALTER TABLE message_revisions ADD COLUMN generation_metrics TEXT',
+    );
+    await previous.execute(
+      'CREATE TABLE chat_drafts (key TEXT PRIMARY KEY, content TEXT)',
+    );
+    await previous.execute(
+      "INSERT INTO chat_drafts VALUES('draft:a', 'pending')",
+    );
+    await seed();
+    final db = await upgrade();
+    expect(
+      (await db.query(
+        'SELECT content FROM chat_drafts',
+      )).single.read<String>('content'),
+      'pending',
+    );
+    expect(
+      (await db.query(
+        'SELECT count(*) AS n FROM message_revisions',
+      )).single.read<int>('n'),
+      1,
+    );
+  });
+
   test('main upgrade preserves history, receipts, attachments and other data', () async {
     await seed();
     await previous.execute(

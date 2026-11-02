@@ -1,3 +1,4 @@
+import 'package:servllama/features/chat/models/generation_metrics.dart';
 import 'package:servllama/features/agent/services/agent_tool_service.dart';
 import 'package:servllama/features/chat/models/message_part.dart';
 import 'dart:async';
@@ -231,6 +232,7 @@ class ChatRunner extends ChangeNotifier {
         content: normalizedContent,
         clearReasoningContent: true,
         clearRunId: true,
+        clearGenerationMetrics: true,
         createdAt: DateTime.now(),
       ),
     );
@@ -656,6 +658,7 @@ class ChatRunner extends ChangeNotifier {
             .copyWith(
               runId: _runId,
               parts: const [],
+              clearGenerationMetrics: true,
               author: author,
               clearAuthor: author == null,
               versionIds: draftVersionIds,
@@ -665,6 +668,7 @@ class ChatRunner extends ChangeNotifier {
     _activeCancelToken = CancelToken();
     var began = false;
     var terminalState = 'completed';
+    final roundMetrics = <GenerationMetrics?>[];
     streamingMessages.update(draftMessage, isStreaming: true);
 
     var currentMessages = _messagesWithStreamingDraft(
@@ -715,6 +719,7 @@ class ChatRunner extends ChangeNotifier {
         if (_isDisposed) {
           return;
         }
+        if (delta is Finish) roundMetrics.add(delta.generationMetrics);
         final currentDraft = _draftAssistantMessage;
         if (currentDraft == null) {
           continue;
@@ -775,10 +780,24 @@ class ChatRunner extends ChangeNotifier {
       }
     } finally {
       if (_activeCancelToken?.isCancelled == true) terminalState = 'cancelled';
+      final completedMetrics = GenerationMetrics.combineRounds(roundMetrics);
       chunks.finish(stopped: true);
       if (_draftAssistantMessage case final draft?) {
         _draftAssistantMessage = draft.copyWith(parts: chunks.parts);
       }
+      _draftAssistantMessage = _draftAssistantMessage?.copyWith(
+        generationMetrics: terminalState == 'completed' && !_isDisposed
+            ? completedMetrics?.withIdentity(
+                modelId: _activeConfig?.modelId ?? model.id,
+                connectionId: _activeConfig?.connection.id,
+                contextKey: _inputContextKey,
+              )
+            : null,
+        clearGenerationMetrics:
+            terminalState != 'completed' ||
+            _isDisposed ||
+            completedMetrics == null,
+      );
       try {
         if (began && _draftAssistantMessage != null) {
           await _persistDraftDelta(_draftAssistantMessage!, flush: true);
@@ -932,6 +951,7 @@ class ChatRunner extends ChangeNotifier {
         content: draft.content,
         createdAt: draft.createdAt,
         modelName: draft.modelName,
+        generationMetrics: draft.generationMetrics,
         reasoningContent: draft.reasoningContent,
         parts: draft.parts,
         imageFilePaths: draft.imageFilePaths,
@@ -992,7 +1012,7 @@ class ChatRunner extends ChangeNotifier {
     return result;
   }
 
-  @visibleForTesting
+  /// Stable request identity shared by tool history and context-usage display.
   static String historyContextKey(
     ChatRunConfig config,
     List<ChatMessageRecord> messages,
@@ -1006,6 +1026,7 @@ class ChatRunner extends ChangeNotifier {
                   (m) => encodeMessage(m)
                     ..remove('author')
                     ..remove('parts')
+                    ..remove('generationMetrics')
                     ..remove('versionIds')
                     ..remove('currentVersionIndex'),
                 )
@@ -1230,6 +1251,7 @@ class ChatRunner extends ChangeNotifier {
       content: message.content,
       createdAt: message.createdAt,
       modelName: message.modelName,
+      generationMetrics: message.generationMetrics,
       reasoningContent: message.reasoningContent,
       parts: message.parts,
       imageFilePaths: message.imageFilePaths,
