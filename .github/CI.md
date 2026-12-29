@@ -12,4 +12,4 @@ For in-place upgrades, configure the repository Actions secret `SERVLLAMA_TEST_K
 base64 < "$HOME/.android/debug.keystore" | tr -d '\n' | gh secret set SERVLLAMA_TEST_KEYSTORE_BASE64
 ```
 
-The secret is used only in the APK job on `dev_gui`. Without it the runner generates a temporary debug key and emits a warning. Android requires the same signing certificate for updates. Check the certificate fingerprint in the audit step. Back up local data before switching signing keys.
+The secret is used only in the APK job on `dev_gui`. The signing step uses the secret after Gradle finishes. A missing key or a mismatch between its certificate and the final APK fails the job before upload. Android requires the same signing certificate for updates. Check the certificate fingerprint in the signing step. Back up local data before switching signing keys.
