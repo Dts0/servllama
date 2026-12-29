@@ -41,7 +41,7 @@ class SourceRuntimeTest(unittest.TestCase):
         self.packager = Path(__file__).resolve().parents[1] / "patches/llama.cpp/package_jni_libs.py"
         self.package()
         # Exact shape emitted by the unchanged source GitHub Actions workflow.
-        self.manifest = {"version": "v0.8.0"}
+        self.manifest = {"version": "v1.2.0"}
 
     def package(self):
         result = subprocess.run([sys.executable, str(self.packager), str(self.prefix),
@@ -148,11 +148,11 @@ class SourceRuntimeTest(unittest.TestCase):
                               "variant": "cpu", "source": {}, "artifact": {},
                               "libraries": [], "minSdk": 28, "license": {}}.items():
             with self.subTest(marker=marker), self.assertRaises(ValueError):
-                bundle.runtime_distribution({"version": "v0.8.0", marker: value})
+                bundle.runtime_distribution({"version": "v1.2.0", marker: value})
 
     def test_explicit_source_cannot_hide_official_markers(self):
         with self.assertRaises(ValueError):
-            bundle.runtime_distribution({"version": "v0.8.0", "distribution": "source",
+            bundle.runtime_distribution({"version": "v1.2.0", "distribution": "source",
                                          "artifact": {"unmodified": True}})
 
     def test_empty_source_version_is_rejected(self):

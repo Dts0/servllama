@@ -9,72 +9,6 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String get chatContextChanged =>
-      'Send a message to measure the current context.';
-
-  @override
-  String get chatContextUsage => 'Context usage';
-
-  @override
-  String chatContextTokens(String used, String capacity) {
-    return '$used / $capacity tokens';
-  }
-
-  @override
-  String get chatContextActual => 'Backend token count';
-
-  @override
-  String get chatContextUnknownCapacity =>
-      'Context limit unavailable. No percentage is shown without backend data.';
-
-  @override
-  String get chatContextActualNote =>
-      'Latest response usage snapshot, including cached tokens; not cumulative billing. Drafts and changed conversations require a new measurement.';
-
-  @override
-  String get chatContextBackendCapacity =>
-      'Context limit reported by the running backend.';
-
-  @override
-  String get chatContextUnavailable => 'Token count unavailable';
-
-  @override
-  String get chatSpeedEstimated => 'estimated';
-
-  @override
-  String get chatTokenUnknown => 'unknown';
-
-  @override
-  String chatInputTokenUsage(String count, String cached) {
-    return 'Input $count (cached $cached)';
-  }
-
-  @override
-  String chatOutputTokenUsage(String count) {
-    return 'Output $count';
-  }
-
-  @override
-  String get settingsGenerationSpeed => 'Show generation stats';
-
-  @override
-  String get settingsGenerationSpeedSubtitle =>
-      'Show speeds, input/output tokens and cache hits below each reply';
-
-  @override
-  String chatPrefillSpeed(String speed) {
-    return 'Prefill $speed';
-  }
-
-  @override
-  String chatDecodeSpeed(String speed) {
-    return 'Decode $speed';
-  }
-
-  @override
-  String get chatSpeedUnavailable => 'Unavailable';
-
-  @override
   String get v2McpEmpty => 'No MCP servers yet';
 
   @override
@@ -642,7 +576,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get serverConfigUseMmapSubtitle =>
-      'Improves model loading performance';
+      'Map the model file into memory to allow on-demand reads.';
+
+  @override
+  String get serverConfigLazyMode => 'Load on demand from storage';
+
+  @override
+  String get serverConfigLazyModeDescription =>
+      'Read supported tensors such as Qwen4’s n-gram table as needed. Auto applies only to tensors larger than 4 GiB. This can save RAM but may slow inference.';
 
   @override
   String get serverConfigCustomEnvironment => 'Custom environment variables';
@@ -917,6 +858,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelErrorUnsupportedGgufFile => 'Only .gguf files are supported.';
 
   @override
+  String get modelOperationInvalidGgufShards =>
+      'Use all GGUF shards of one model and quantization. Select them together when copying, or keep them in the same folder for an external model.';
+
+  @override
   String get modelErrorSelectedModelFileMissing =>
       'The selected model file does not exist.';
 
@@ -1126,7 +1071,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelAddGguf => 'Import a GGUF file';
 
   @override
-  String get modelAddGgufDesc => 'A single GGUF model file for llama.cpp';
+  String get modelAddGgufDesc =>
+      'Select one GGUF model file or all its shards together';
 
   @override
   String get modelAddMnnDir => 'Import an MNN directory';
@@ -3419,4 +3365,70 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get searchSelectService =>
       'Select a search service or configure one in settings.';
+
+  @override
+  String get chatContextChanged =>
+      'Send a message to measure the current context.';
+
+  @override
+  String get chatContextUsage => 'Context usage';
+
+  @override
+  String chatContextTokens(String used, String capacity) {
+    return '$used / $capacity tokens';
+  }
+
+  @override
+  String get chatContextActual => 'Backend token count';
+
+  @override
+  String get chatContextUnknownCapacity =>
+      'Context limit unavailable. No percentage is shown without backend data.';
+
+  @override
+  String get chatContextActualNote =>
+      'Latest response usage snapshot, including cached tokens; not cumulative billing. Drafts and changed conversations require a new measurement.';
+
+  @override
+  String get chatContextBackendCapacity =>
+      'Context limit reported by the running backend.';
+
+  @override
+  String get chatContextUnavailable => 'Token count unavailable';
+
+  @override
+  String get chatSpeedEstimated => 'estimated';
+
+  @override
+  String get chatTokenUnknown => 'unknown';
+
+  @override
+  String chatInputTokenUsage(String count, String cached) {
+    return 'Input $count (cached $cached)';
+  }
+
+  @override
+  String chatOutputTokenUsage(String count) {
+    return 'Output $count';
+  }
+
+  @override
+  String get settingsGenerationSpeed => 'Show generation stats';
+
+  @override
+  String get settingsGenerationSpeedSubtitle =>
+      'Show speeds, input/output tokens and cache hits below each reply';
+
+  @override
+  String chatPrefillSpeed(String speed) {
+    return 'Prefill $speed';
+  }
+
+  @override
+  String chatDecodeSpeed(String speed) {
+    return 'Decode $speed';
+  }
+
+  @override
+  String get chatSpeedUnavailable => 'Unavailable';
 }

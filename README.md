@@ -61,6 +61,12 @@ Cloud chat does not require starting the local server.
 2. Select the installed local model in the chat model picker. ServLlama loads it and starts the local service.
 3. Start chatting. For vision-capable GGUF models, also download or import a compatible projector (`mmproj`).
 
+#### Qwen4-35B-A3B and split GGUF models
+
+Choose Hugging Face in **Discover** and search for [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF). Select one quantization to download all its shards. For local import, select all shards of one quantization together and keep their original names. Choose the vision projector separately and omit MTP draft files.
+
+Under **Server config → Advanced**, turn on **Use mmap**, set **Load on demand from SSD**, then reload the model. **Auto** reads supported tensors on demand only above 4 GiB. **Enable** reads rows of the Qwen4 n-gram table as needed. **Disable** increases resident memory requirements. Reads use the storage holding the imported files, typically internal flash on Android. Other weights and the KV cache still need RAM. Start with CPU and a short context.
+
 ### Use offline speech
 
 1. Open **Voice Workshop** from the sidebar, then open **Speech models** and install a transcription or speech synthesis model through **Discover**.

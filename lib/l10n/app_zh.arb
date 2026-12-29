@@ -1,62 +1,4 @@
 {
-  "chatContextChanged": "发送消息后可获取当前上下文的实际用量。",
-  "chatContextUsage": "上下文用量",
-  "chatContextTokens": "{used} / {capacity} 词元",
-  "chatContextActual": "后端实测词元",
-  "chatContextUnknownCapacity": "上下文上限未知，未取得后端数据时不显示百分比。",
-  "chatContextActualNote": "最近一次回复的用量快照，包含缓存词元，并非累计计费用量。草稿或对话变更后需重新测量。",
-  "chatContextBackendCapacity": "正在运行的后端报告的上下文上限。",
-  "chatContextUnavailable": "词元用量未知",
-  "@chatContextTokens": {
-    "placeholders": {
-      "used": {
-        "type": "String"
-      },
-      "capacity": {
-        "type": "String"
-      }
-    }
-  },
-  "chatSpeedEstimated": "估算",
-  "chatTokenUnknown": "未知",
-  "chatInputTokenUsage": "输入 {count}（缓存 {cached}）",
-  "@chatInputTokenUsage": {
-    "placeholders": {
-      "count": {
-        "type": "String"
-      },
-      "cached": {
-        "type": "String"
-      }
-    }
-  },
-  "chatOutputTokenUsage": "输出 {count}",
-  "@chatOutputTokenUsage": {
-    "placeholders": {
-      "count": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsGenerationSpeed": "显示生成统计",
-  "settingsGenerationSpeedSubtitle": "在每条回复下显示速度、输入输出 token 数和缓存命中",
-  "chatPrefillSpeed": "预填充 {speed}",
-  "@chatPrefillSpeed": {
-    "placeholders": {
-      "speed": {
-        "type": "String"
-      }
-    }
-  },
-  "chatDecodeSpeed": "解码 {speed}",
-  "@chatDecodeSpeed": {
-    "placeholders": {
-      "speed": {
-        "type": "String"
-      }
-    }
-  },
-  "chatSpeedUnavailable": "暂无",
   "v2McpEmpty": "还没有 MCP 服务",
   "v2McpEmptyHint": "点击右上角 + 添加",
   "v2McpSearchHint": "搜索 MCP 服务",
@@ -293,13 +235,21 @@
   "serverConfigCacheTypeV": "V 缓存类型",
   "serverConfigCacheTypeVDescription": "默认 f16。量化类型需要 Flash Attention 设为自动或启用，并由模型和后端支持。",
   "serverConfigUseMmap": "使用 mmap 内存映射",
-  "serverConfigUseMmapSubtitle": "提高模型的加载性能",
+  "serverConfigUseMmapSubtitle": "映射模型文件，开启后可配置按需读取。",
+  "serverConfigLazyMode": "从存储按需读取",
+  "serverConfigLazyModeDescription": "按需读取 Qwen4 的 n-gram 嵌入表等受支持的张量。自动模式仅适用于超过 4 GiB 的张量。可节省内存，但可能降低推理速度。",
   "serverConfigCustomEnvironment": "自定义环境变量",
   "serverConfigCustomEnvironmentDescription": "每行填写 NAME=VALUE，值按原文传递，无需加引号。",
   "serverConfigCustomEnvironmentHint": "GGML_HEXAGON_POWER_MODE=balanced\nGGML_HEXAGON_VERBOSE=1",
   "serverConfigCustomEnvironmentInvalidLine": "第 {line} 行环境变量无效，请使用 NAME=VALUE 格式，变量名只能包含字母、数字和下划线，且不能以数字开头。",
   "runtimeErrorInvalidServerEnvironment": "自定义环境变量无效，请在服务器配置中检查输入。",
-  "@serverConfigCustomEnvironmentInvalidLine": {"placeholders": {"line": {"type": "int"}}},
+  "@serverConfigCustomEnvironmentInvalidLine": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      }
+    }
+  },
   "serverConfigCustomArgs": "自定义启动参数",
   "serverConfigCustomArgsDescription": "可以追加或覆盖页面自动生成的配置参数（模型和网络相关的除外），使用空格或换行分隔，含空格的值请加引号。注意，错误的参数可能导致服务异常。",
   "serverConfigStartupDocsDescription": "具体环境变量和启动参数详见：",
@@ -461,6 +411,7 @@
     }
   },
   "modelErrorUnsupportedGgufFile": "仅支持导入 .gguf 文件。",
+  "modelOperationInvalidGgufShards": "请确保同一模型、同一量化版本的 GGUF 分片齐全。复制导入时请一次选齐，引用外部模型时请放在同一目录。",
   "modelErrorSelectedModelFileMissing": "所选模型文件不存在。",
   "modelErrorInvalidModelName": "模型名称无效。",
   "modelErrorDuplicateModelName": "模型已存在，请勿重复导入同名模型。",
@@ -521,7 +472,7 @@
   "modelLibraryDownloadingSection": "下载中",
   "modelLibraryInstalledSection": "已安装",
   "modelAddGguf": "导入 GGUF 文件",
-  "modelAddGgufDesc": "llama.cpp 使用的单个 gguf 模型文件",
+  "modelAddGgufDesc": "选择单个 GGUF 模型文件或一次选齐全部分片",
   "modelAddMnnDir": "导入 MNN 模型目录",
   "modelAddMnnDirDesc": "MNN模型是独立的模型目录",
   "modelLibraryEmptyTitle": "还没有模型",
@@ -1418,5 +1369,63 @@
   "searchTest": "搜索测试",
   "searchQueryHint": "输入搜索关键词",
   "searchConfigurationInvalid": "请检查服务名称、地址和 API Key。",
-  "searchSelectService": "请选择搜索服务，或前往设置添加。"
+  "searchSelectService": "请选择搜索服务，或前往设置添加。",
+  "chatContextChanged": "发送消息后可获取当前上下文的实际用量。",
+  "chatContextUsage": "上下文用量",
+  "chatContextTokens": "{used} / {capacity} 词元",
+  "chatContextActual": "后端实测词元",
+  "chatContextUnknownCapacity": "上下文上限未知，未取得后端数据时不显示百分比。",
+  "chatContextActualNote": "最近一次回复的用量快照，包含缓存词元，并非累计计费用量。草稿或对话变更后需重新测量。",
+  "chatContextBackendCapacity": "正在运行的后端报告的上下文上限。",
+  "chatContextUnavailable": "词元用量未知",
+  "@chatContextTokens": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "capacity": {
+        "type": "String"
+      }
+    }
+  },
+  "chatSpeedEstimated": "估算",
+  "chatTokenUnknown": "未知",
+  "chatInputTokenUsage": "输入 {count}（缓存 {cached}）",
+  "@chatInputTokenUsage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "cached": {
+        "type": "String"
+      }
+    }
+  },
+  "chatOutputTokenUsage": "输出 {count}",
+  "@chatOutputTokenUsage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsGenerationSpeed": "显示生成统计",
+  "settingsGenerationSpeedSubtitle": "在每条回复下显示速度、输入输出 token 数和缓存命中",
+  "chatPrefillSpeed": "预填充 {speed}",
+  "@chatPrefillSpeed": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "chatDecodeSpeed": "解码 {speed}",
+  "@chatDecodeSpeed": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "chatSpeedUnavailable": "暂无"
 }

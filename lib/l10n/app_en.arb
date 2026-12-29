@@ -1,62 +1,4 @@
 {
-  "chatContextChanged": "Send a message to measure the current context.",
-  "chatContextUsage": "Context usage",
-  "chatContextTokens": "{used} / {capacity} tokens",
-  "chatContextActual": "Backend token count",
-  "chatContextUnknownCapacity": "Context limit unavailable. No percentage is shown without backend data.",
-  "chatContextActualNote": "Latest response usage snapshot, including cached tokens; not cumulative billing. Drafts and changed conversations require a new measurement.",
-  "chatContextBackendCapacity": "Context limit reported by the running backend.",
-  "chatContextUnavailable": "Token count unavailable",
-  "@chatContextTokens": {
-    "placeholders": {
-      "used": {
-        "type": "String"
-      },
-      "capacity": {
-        "type": "String"
-      }
-    }
-  },
-  "chatSpeedEstimated": "estimated",
-  "chatTokenUnknown": "unknown",
-  "chatInputTokenUsage": "Input {count} (cached {cached})",
-  "@chatInputTokenUsage": {
-    "placeholders": {
-      "count": {
-        "type": "String"
-      },
-      "cached": {
-        "type": "String"
-      }
-    }
-  },
-  "chatOutputTokenUsage": "Output {count}",
-  "@chatOutputTokenUsage": {
-    "placeholders": {
-      "count": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsGenerationSpeed": "Show generation stats",
-  "settingsGenerationSpeedSubtitle": "Show speeds, input/output tokens and cache hits below each reply",
-  "chatPrefillSpeed": "Prefill {speed}",
-  "@chatPrefillSpeed": {
-    "placeholders": {
-      "speed": {
-        "type": "String"
-      }
-    }
-  },
-  "chatDecodeSpeed": "Decode {speed}",
-  "@chatDecodeSpeed": {
-    "placeholders": {
-      "speed": {
-        "type": "String"
-      }
-    }
-  },
-  "chatSpeedUnavailable": "Unavailable",
   "v2McpEmpty": "No MCP servers yet",
   "v2McpEmptyHint": "Tap + in the upper-right corner to add one",
   "v2McpSearchHint": "Search MCP servers",
@@ -293,13 +235,21 @@
   "serverConfigCacheTypeV": "V cache type",
   "serverConfigCacheTypeVDescription": "Default: f16. Quantized types require Flash Attention set to Auto or Enable, with model and backend support.",
   "serverConfigUseMmap": "Use mmap",
-  "serverConfigUseMmapSubtitle": "Improves model loading performance",
+  "serverConfigUseMmapSubtitle": "Map the model file into memory to allow on-demand reads.",
+  "serverConfigLazyMode": "Load on demand from storage",
+  "serverConfigLazyModeDescription": "Read supported tensors such as Qwen4’s n-gram table as needed. Auto applies only to tensors larger than 4 GiB. This can save RAM but may slow inference.",
   "serverConfigCustomEnvironment": "Custom environment variables",
   "serverConfigCustomEnvironmentDescription": "Enter one NAME=VALUE per line. Values are passed literally without quotes.",
   "serverConfigCustomEnvironmentHint": "GGML_HEXAGON_POWER_MODE=balanced\nGGML_HEXAGON_VERBOSE=1",
   "serverConfigCustomEnvironmentInvalidLine": "Invalid environment variable on line {line}. Use NAME=VALUE; names must contain letters, digits or underscores and cannot begin with a digit.",
   "runtimeErrorInvalidServerEnvironment": "Invalid custom environment variables. Check the server configuration.",
-  "@serverConfigCustomEnvironmentInvalidLine": {"placeholders": {"line": {"type": "int"}}},
+  "@serverConfigCustomEnvironmentInvalidLine": {
+    "placeholders": {
+      "line": {
+        "type": "int"
+      }
+    }
+  },
   "serverConfigCustomArgs": "Custom startup arguments",
   "serverConfigCustomArgsDescription": "Append or override arguments generated from page settings, except model and network options. Separate arguments with spaces or newlines and quote values containing spaces. Incorrect arguments may cause server problems.",
   "serverConfigStartupDocsDescription": "For environment variables and startup arguments, see:",
@@ -461,6 +411,7 @@
     }
   },
   "modelErrorUnsupportedGgufFile": "Only .gguf files are supported.",
+  "modelOperationInvalidGgufShards": "Use all GGUF shards of one model and quantization. Select them together when copying, or keep them in the same folder for an external model.",
   "modelErrorSelectedModelFileMissing": "The selected model file does not exist.",
   "modelErrorInvalidModelName": "The model name is invalid.",
   "modelErrorDuplicateModelName": "A model with the same name already exists.",
@@ -580,7 +531,7 @@
   "modelLibraryDownloadingSection": "Downloading",
   "modelLibraryInstalledSection": "Installed",
   "modelAddGguf": "Import a GGUF file",
-  "modelAddGgufDesc": "A single GGUF model file for llama.cpp",
+  "modelAddGgufDesc": "Select one GGUF model file or all its shards together",
   "modelAddMnnDir": "Import an MNN directory",
   "modelAddMnnDirDesc": "An MNN model is a self-contained model directory",
   "modelLibraryEmptyTitle": "No models yet",
@@ -1619,5 +1570,63 @@
   "searchTest": "Test search",
   "searchQueryHint": "Enter search keywords",
   "searchConfigurationInvalid": "Check the service name, URL and API key.",
-  "searchSelectService": "Select a search service or configure one in settings."
+  "searchSelectService": "Select a search service or configure one in settings.",
+  "chatContextChanged": "Send a message to measure the current context.",
+  "chatContextUsage": "Context usage",
+  "chatContextTokens": "{used} / {capacity} tokens",
+  "chatContextActual": "Backend token count",
+  "chatContextUnknownCapacity": "Context limit unavailable. No percentage is shown without backend data.",
+  "chatContextActualNote": "Latest response usage snapshot, including cached tokens; not cumulative billing. Drafts and changed conversations require a new measurement.",
+  "chatContextBackendCapacity": "Context limit reported by the running backend.",
+  "chatContextUnavailable": "Token count unavailable",
+  "@chatContextTokens": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "capacity": {
+        "type": "String"
+      }
+    }
+  },
+  "chatSpeedEstimated": "estimated",
+  "chatTokenUnknown": "unknown",
+  "chatInputTokenUsage": "Input {count} (cached {cached})",
+  "@chatInputTokenUsage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "cached": {
+        "type": "String"
+      }
+    }
+  },
+  "chatOutputTokenUsage": "Output {count}",
+  "@chatOutputTokenUsage": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsGenerationSpeed": "Show generation stats",
+  "settingsGenerationSpeedSubtitle": "Show speeds, input/output tokens and cache hits below each reply",
+  "chatPrefillSpeed": "Prefill {speed}",
+  "@chatPrefillSpeed": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "chatDecodeSpeed": "Decode {speed}",
+  "@chatDecodeSpeed": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "chatSpeedUnavailable": "Unavailable"
 }

@@ -17,7 +17,7 @@ void main() {
     loader = ServerLaunchSettingsLoader(kvStorage: storage);
   });
 
-  test('fresh configuration uses the application defaults', () async {
+  test(
     test('persists 256K without changing GPU', () async {
       await loader.save(
         const ServerLaunchSettings(
@@ -30,6 +30,21 @@ void main() {
       expect(settings.llamaCppBackend, LlamaCppBackend.hexagon);
     });
 
+    'preserves lazy mode and defaults unknown preferences to auto',
+    () async {
+      expect((await loader.load()).lazyMode, LlamaLazyMode.auto);
+      for (final mode in LlamaLazyMode.values) {
+        await loader.save(ServerLaunchSettings(lazyMode: mode, useMmap: false));
+        final restored = await loader.load();
+        expect(restored.lazyMode, mode);
+        expect(restored.useMmap, isFalse);
+      }
+      await storage.setString(ServerPrefsKeys.lazyMode, 'invalid');
+      expect((await loader.load()).lazyMode, LlamaLazyMode.auto);
+    },
+  );
+
+  test('fresh configuration uses the application defaults', () async {
     final settings = await loader.load();
     expect(settings.host, '127.0.0.1');
     expect(settings.port, ServerLaunchSettings.defaultPort);

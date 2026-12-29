@@ -39,7 +39,7 @@ class LlamaCppDeviceProbeResult {
 }
 
 LlamaCppDeviceProbeResult parseLlamaCppListDevices(String output) {
-  // Official v0.8.0 can publish HTP0 after substituting v73 for an
+  // Official v1.2.0 can publish HTP0 after substituting v73 for an
   // unsupported or unknown DSP. Keep the official binaries unchanged, but
   // do not expose that placeholder as a usable accelerator. Inspect the
   // complete output: the probe appends stderr after the stdout device list.

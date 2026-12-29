@@ -188,13 +188,13 @@ val verifyLlamaNative by tasks.registering {
             val source = metadata["source"] as? Map<*, *> ?: error("Missing official source provenance")
             val artifact = metadata["artifact"] as? Map<*, *> ?: error("Missing official artifact provenance")
             val archiveHash = if (variant == "cpu") {
-                "77d9f19fad41d6d8efbc29bcc1c1ab60a605018564cfc32203892eb1973ba4b9"
+                "a0c7515f835dcc79ee53e67d4153fe90c7737539ef4d77ecacbe7ed3233f8c84"
             } else {
-                "b5f404eee508c2429d136cc95bcae2c6e1556612175fe3ccc223ac147a1a17cf"
+                "dcce19413c25b302410848bd38c3ca2af44839f4fb72933778870e914fdd83af"
             }
-            check(metadata["version"] == "v0.8.0" && metadata["abi"] == "arm64-v8a" &&
-                source["tag"] == "v0.8.0" && source["buildTag"] == "b11960" &&
-                source["commit"] == "8642541b255bfb5dc39cd351a178be09013a55d6" &&
+            check(metadata["version"] == "v1.2.0" && metadata["abi"] == "arm64-v8a" &&
+                source["tag"] == "v1.2.0" && source["buildTag"] == "b13368" &&
+                source["commit"] == "7b923e60af99239b876f33c192b736623ab573cf" &&
                 artifact["sha256"] == archiveHash && artifact["unmodified"] == true) {
                 "Official llama runtime provenance does not match the pinned release"
             }

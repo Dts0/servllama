@@ -9,68 +9,6 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
-  String get chatContextChanged => '发送消息后可获取当前上下文的实际用量。';
-
-  @override
-  String get chatContextUsage => '上下文用量';
-
-  @override
-  String chatContextTokens(String used, String capacity) {
-    return '$used / $capacity 词元';
-  }
-
-  @override
-  String get chatContextActual => '后端实测词元';
-
-  @override
-  String get chatContextUnknownCapacity => '上下文上限未知，未取得后端数据时不显示百分比。';
-
-  @override
-  String get chatContextActualNote =>
-      '最近一次回复的用量快照，包含缓存词元，并非累计计费用量。草稿或对话变更后需重新测量。';
-
-  @override
-  String get chatContextBackendCapacity => '正在运行的后端报告的上下文上限。';
-
-  @override
-  String get chatContextUnavailable => '词元用量未知';
-
-  @override
-  String get chatSpeedEstimated => '估算';
-
-  @override
-  String get chatTokenUnknown => '未知';
-
-  @override
-  String chatInputTokenUsage(String count, String cached) {
-    return '输入 $count（缓存 $cached）';
-  }
-
-  @override
-  String chatOutputTokenUsage(String count) {
-    return '输出 $count';
-  }
-
-  @override
-  String get settingsGenerationSpeed => '显示生成统计';
-
-  @override
-  String get settingsGenerationSpeedSubtitle => '在每条回复下显示速度、输入输出 token 数和缓存命中';
-
-  @override
-  String chatPrefillSpeed(String speed) {
-    return '预填充 $speed';
-  }
-
-  @override
-  String chatDecodeSpeed(String speed) {
-    return '解码 $speed';
-  }
-
-  @override
-  String get chatSpeedUnavailable => '暂无';
-
-  @override
   String get v2McpEmpty => '还没有 MCP 服务';
 
   @override
@@ -619,7 +557,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get serverConfigUseMmap => '使用 mmap 内存映射';
 
   @override
-  String get serverConfigUseMmapSubtitle => '提高模型的加载性能';
+  String get serverConfigUseMmapSubtitle => '映射模型文件，开启后可配置按需读取。';
+
+  @override
+  String get serverConfigLazyMode => '从存储按需读取';
+
+  @override
+  String get serverConfigLazyModeDescription =>
+      '按需读取 Qwen4 的 n-gram 嵌入表等受支持的张量。自动模式仅适用于超过 4 GiB 的张量。可节省内存，但可能降低推理速度。';
 
   @override
   String get serverConfigCustomEnvironment => '自定义环境变量';
@@ -876,6 +821,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modelErrorUnsupportedGgufFile => '仅支持导入 .gguf 文件。';
 
   @override
+  String get modelOperationInvalidGgufShards =>
+      '请确保同一模型、同一量化版本的 GGUF 分片齐全。复制导入时请一次选齐，引用外部模型时请放在同一目录。';
+
+  @override
   String get modelErrorSelectedModelFileMissing => '所选模型文件不存在。';
 
   @override
@@ -1073,7 +1022,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modelAddGguf => '导入 GGUF 文件';
 
   @override
-  String get modelAddGgufDesc => 'llama.cpp 使用的单个 gguf 模型文件';
+  String get modelAddGgufDesc => '选择单个 GGUF 模型文件或一次选齐全部分片';
 
   @override
   String get modelAddMnnDir => '导入 MNN 模型目录';
@@ -3227,4 +3176,66 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get searchSelectService => '请选择搜索服务，或前往设置添加。';
+
+  @override
+  String get chatContextChanged => '发送消息后可获取当前上下文的实际用量。';
+
+  @override
+  String get chatContextUsage => '上下文用量';
+
+  @override
+  String chatContextTokens(String used, String capacity) {
+    return '$used / $capacity 词元';
+  }
+
+  @override
+  String get chatContextActual => '后端实测词元';
+
+  @override
+  String get chatContextUnknownCapacity => '上下文上限未知，未取得后端数据时不显示百分比。';
+
+  @override
+  String get chatContextActualNote =>
+      '最近一次回复的用量快照，包含缓存词元，并非累计计费用量。草稿或对话变更后需重新测量。';
+
+  @override
+  String get chatContextBackendCapacity => '正在运行的后端报告的上下文上限。';
+
+  @override
+  String get chatContextUnavailable => '词元用量未知';
+
+  @override
+  String get chatSpeedEstimated => '估算';
+
+  @override
+  String get chatTokenUnknown => '未知';
+
+  @override
+  String chatInputTokenUsage(String count, String cached) {
+    return '输入 $count（缓存 $cached）';
+  }
+
+  @override
+  String chatOutputTokenUsage(String count) {
+    return '输出 $count';
+  }
+
+  @override
+  String get settingsGenerationSpeed => '显示生成统计';
+
+  @override
+  String get settingsGenerationSpeedSubtitle => '在每条回复下显示速度、输入输出 token 数和缓存命中';
+
+  @override
+  String chatPrefillSpeed(String speed) {
+    return '预填充 $speed';
+  }
+
+  @override
+  String chatDecodeSpeed(String speed) {
+    return '解码 $speed';
+  }
+
+  @override
+  String get chatSpeedUnavailable => '暂无';
 }

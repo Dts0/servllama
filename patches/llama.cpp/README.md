@@ -11,7 +11,7 @@ vendor libraries and supported hardware.
 
 ## Default: source build (OpenCL + Hexagon)
 
-Default workflow source: **llama.cpp v0.8.0**. The bundled app version remains defined by `assets/bin/llama_server_manifest.json`; changing the workflow does not replace its native binaries.
+Default workflow source: **llama.cpp v1.2.0**. The bundled app version remains defined by `assets/bin/llama_server_manifest.json`; changing the workflow does not replace its native binaries.
 
 - Preset: `CMakeUserPresets.servllama.json`. Copy it to the llama.cpp root as `CMakeUserPresets.json`.
 - Optional patch: `0001-hexagon-skip-unsupported-devices.patch` (written for v0.4.1)
@@ -30,11 +30,11 @@ The image follows upstream's [Snapdragon CI](https://github.com/ggml-org/llama.c
 
 ### GitHub Actions
 
-`.github/workflows/build-llama-server-android.yml` is the release build. Run it manually with the desired tag; the default is `v0.8.0` with **Hexagon patch** unchecked.
+`.github/workflows/build-llama-server-android.yml` is the release build. Run it manually with the desired tag; the default is `v1.2.0` with **Hexagon patch** unchecked.
 
 The job checks out that tag, optionally applies the patch, and builds in the Snapdragon image. It uploads `llama-server-<tag>-android-arm64-v8a.tar.gz`. Copy both `android/app/src/main/jniLibs/arm64-v8a/` and `assets/bin/llama_server_manifest.json` from the archive over the app tree. The bundled manifest version is `<tag>` without the patch, or `<tag>+hexagon-skip-unsupported` with it. `BUILD_INFO.json` records the source revision, image/digest, SDK paths and patch name (or `null`).
 
-If **Hexagon patch** is selected but does not apply, the job fails. Leave it unchecked for v0.8.0 or another source version that does not match the v0.4.1 patch. Older tags may also require the toolchain documented by that tag's upstream build guide.
+If **Hexagon patch** is selected but does not apply, the job fails. Leave it unchecked for v1.2.0 or another source version that does not match the v0.4.1 patch. Older tags may also require the toolchain documented by that tag's upstream build guide.
 
 Packaging verifies every `build_htp_skel(vNN)` target declared by the selected source, so newer releases must include v85 while older releases need not. `tool/verify_android_bundle.py` checks all `libggml-htp-*.so` as Hexagon ELF files and verifies they remain byte-identical to the JNI originals; new DSP versions are not mistaken for Android AArch64 libraries.
 
@@ -43,7 +43,7 @@ Packaging verifies every `build_htp_skel(vNN)` target declared by the selected s
 ```bash
 git clone https://github.com/ggml-org/llama.cpp.git ~/src/llama.cpp
 cd ~/src/llama.cpp
-git checkout v0.8.0
+git checkout v1.2.0
 cp /path/to/patches/llama.cpp/CMakeUserPresets.servllama.json CMakeUserPresets.json
 
 docker run --rm -u "$(id -u):$(id -g)" \
@@ -69,13 +69,37 @@ version-only manifest. Mixed source/official runtime sets are rejected.
 Source APK verification compares runtime bytes with the supplied source-build
 JNI files; it does not claim that custom builds are official release artifacts.
 
-## Optional official llama.cpp v0.8.0 prebuilts
+### Qwen4-35B-A3B and disk-backed embeddings
 
-This opt-in route uses **unmodified official llama.cpp v0.8.0** artifacts.
-Run the preparation command explicitly to switch from the default source route. The [v0.8.0 release](https://github.com/ggml-org/llama.cpp/releases/tag/v0.8.0)
-links its binaries through [b11960](https://github.com/ggml-org/llama.cpp/releases/tag/b11960).
-Both tags resolve to commit `8642541b255bfb5dc39cd351a178be09013a55d6`
-(`v0.8.0` is an annotated tag; compare its peeled commit).
+Use a fresh v1.2.0 runtime with a compatible GGUF of
+[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B). Replace any older
+local JNI files along with their manifest before building an APK. Editing the
+manifest alone leaves the old tokenizer and model loader installed.
+The upstream [converter](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/conversion/qwen4exp.py)
+maps `Qwen4MoeForConditionalGeneration` to the GGUF architecture `qwen4exp`.
+The [loader](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/src/models/qwen4exp.cpp)
+recognizes the 40-layer 35B-A3B model and the
+[tokenizer](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/src/llama-vocab.cpp)
+handles the `qwen4` pre-tokenizer. The earlier v0.8.0 runtime already knew
+`qwen4exp` but lacked this tokenizer.
+
+For on-demand reads, [llama-server](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/tools/server/README.md)
+accepts `--load-mode mmap --lazy-mode on`. Qwen4 marks the per-layer embedding
+table for lazy reads. The server reads rows from the GGUF on its existing
+storage, which may be an SSD or the device's internal flash. Automatic mode
+only enables lazy reads for eligible tensors larger than 4 GiB. This setting
+does not move all MoE experts or KV cache to disk. The device still needs RAM
+for inference, and storage latency can limit generation speed. Confirm a real
+model load and generation on the target device before judging compatibility
+or performance.
+
+## Optional official llama.cpp v1.2.0 prebuilts
+
+This opt-in route uses **unmodified official llama.cpp v1.2.0** artifacts.
+Run the preparation command explicitly to switch from the default source route. The [v1.2.0 release](https://github.com/ggml-org/llama.cpp/releases/tag/v1.2.0)
+links its binaries through [b13368](https://github.com/ggml-org/llama.cpp/releases/tag/b13368).
+Both tags resolve to commit `7b923e60af99239b876f33c192b736623ab573cf`
+(`v1.2.0` is an annotated tag; compare its peeled commit).
 
 ### Runtime variants
 
@@ -87,7 +111,7 @@ Both tags resolve to commit `8642541b255bfb5dc39cd351a178be09013a55d6`
 These are ARM64 APKs, not universal-ABI APKs. The runtime does not contain Vulkan.
 MNN is a separate engine and its existing backend capabilities are unchanged.
 The app's existing device probe/fallback remains in place: CPU-only builds have
-no Hexagon accelerator. The app rejects the official v0.8.0 placeholder `HTP0`
+no Hexagon accelerator. The app rejects the official v1.2.0 placeholder `HTP0`
 when probe diagnostics say the DSP is below v73 or the architecture query failed;
 this app-side guard replaces the old source patch without changing official bytes.
 The guard and CPU fallback are covered by parser fixtures, not real-device NPU tests.
@@ -109,20 +133,20 @@ Download the desired archive from the official release (no third-party mirror):
 
 ```bash
 # General ARM64 CPU runtime (default).
-curl -fL https://github.com/ggml-org/llama.cpp/releases/download/b11960/llama-b11960-bin-android-arm64.tar.gz \
-  -o /tmp/llama-b11960-bin-android-arm64.tar.gz
-python3 tool/prepare_llama_runtime.py /tmp/llama-b11960-bin-android-arm64.tar.gz --variant cpu
+curl -fL https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-android-arm64.tar.gz \
+  -o /tmp/llama-b13368-bin-android-arm64.tar.gz
+python3 tool/prepare_llama_runtime.py /tmp/llama-b13368-bin-android-arm64.tar.gz --variant cpu
 
 # Or the Qualcomm-specific runtime. This replaces ONLY llama-owned JNI files.
-curl -fL https://github.com/ggml-org/llama.cpp/releases/download/b11960/llama-b11960-bin-android-arm64-snapdragon.tar.gz \
-  -o /tmp/llama-b11960-bin-android-arm64-snapdragon.tar.gz
-python3 tool/prepare_llama_runtime.py /tmp/llama-b11960-bin-android-arm64-snapdragon.tar.gz --variant snapdragon
+curl -fL https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-android-arm64-snapdragon.tar.gz \
+  -o /tmp/llama-b13368-bin-android-arm64-snapdragon.tar.gz
+python3 tool/prepare_llama_runtime.py /tmp/llama-b13368-bin-android-arm64-snapdragon.tar.gz --variant snapdragon
 ```
 
 The script verifies the pinned archive SHA-256 **before writing**:
 
-- CPU: `77d9f19fad41d6d8efbc29bcc1c1ab60a605018564cfc32203892eb1973ba4b9`
-- Snapdragon: `b5f404eee508c2429d136cc95bcae2c6e1556612175fe3ccc223ac147a1a17cf`
+- CPU: `a0c7515f835dcc79ee53e67d4153fe90c7737539ef4d77ecacbe7ed3233f8c84`
+- Snapdragon: `dcce19413c25b302410848bd38c3ca2af44839f4fb72933778870e914fdd83af`
 
 Only allowlisted regular files are read from the archive; native code is never
 executed by the installer. The server is renamed to `libllama-server.so` for
@@ -136,7 +160,7 @@ license is bundled as `assets/licenses/llama-cpp-native.txt`.
 Gradle verifies the source native hashes before packaging and skips stripping
 these official files. Do not manually strip, patch, or mix binaries from the
 two variants. No legacy Hexagon source patch is applied to either official
-v0.8.0 archive.
+v1.2.0 archive.
 
 ### Build and verify
 
@@ -153,8 +177,8 @@ python3 tool/verify_android_bundle.py build/app/outputs/flutter-apk/app-release.
 ```
 
 Copy the APK **and its runtime manifest** before switching variants and building
-again. Use descriptive names such as `servllama-v0.8.0-cpu-arm64.apk` and
-`servllama-v0.8.0-snapdragon-arm64.apk`; the app identifier is shared, so they
+again. Use descriptive names such as `servllama-v1.2.0-cpu-arm64.apk` and
+`servllama-v1.2.0-snapdragon-arm64.apk`; the app identifier is shared, so they
 replace one another rather than install side by side. To audit a previously
 saved variant, supply `--llama-manifest PATH` and, for unchanged DSP source
 checks, `--jni-dir PATH` containing that variant's original JNI files.

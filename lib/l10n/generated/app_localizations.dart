@@ -98,108 +98,6 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
-  /// No description provided for @chatContextChanged.
-  ///
-  /// In en, this message translates to:
-  /// **'Send a message to measure the current context.'**
-  String get chatContextChanged;
-
-  /// No description provided for @chatContextUsage.
-  ///
-  /// In en, this message translates to:
-  /// **'Context usage'**
-  String get chatContextUsage;
-
-  /// No description provided for @chatContextTokens.
-  ///
-  /// In en, this message translates to:
-  /// **'{used} / {capacity} tokens'**
-  String chatContextTokens(String used, String capacity);
-
-  /// No description provided for @chatContextActual.
-  ///
-  /// In en, this message translates to:
-  /// **'Backend token count'**
-  String get chatContextActual;
-
-  /// No description provided for @chatContextUnknownCapacity.
-  ///
-  /// In en, this message translates to:
-  /// **'Context limit unavailable. No percentage is shown without backend data.'**
-  String get chatContextUnknownCapacity;
-
-  /// No description provided for @chatContextActualNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Latest response usage snapshot, including cached tokens; not cumulative billing. Drafts and changed conversations require a new measurement.'**
-  String get chatContextActualNote;
-
-  /// No description provided for @chatContextBackendCapacity.
-  ///
-  /// In en, this message translates to:
-  /// **'Context limit reported by the running backend.'**
-  String get chatContextBackendCapacity;
-
-  /// No description provided for @chatContextUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Token count unavailable'**
-  String get chatContextUnavailable;
-
-  /// No description provided for @chatSpeedEstimated.
-  ///
-  /// In en, this message translates to:
-  /// **'estimated'**
-  String get chatSpeedEstimated;
-
-  /// No description provided for @chatTokenUnknown.
-  ///
-  /// In en, this message translates to:
-  /// **'unknown'**
-  String get chatTokenUnknown;
-
-  /// No description provided for @chatInputTokenUsage.
-  ///
-  /// In en, this message translates to:
-  /// **'Input {count} (cached {cached})'**
-  String chatInputTokenUsage(String count, String cached);
-
-  /// No description provided for @chatOutputTokenUsage.
-  ///
-  /// In en, this message translates to:
-  /// **'Output {count}'**
-  String chatOutputTokenUsage(String count);
-
-  /// No description provided for @settingsGenerationSpeed.
-  ///
-  /// In en, this message translates to:
-  /// **'Show generation stats'**
-  String get settingsGenerationSpeed;
-
-  /// No description provided for @settingsGenerationSpeedSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Show speeds, input/output tokens and cache hits below each reply'**
-  String get settingsGenerationSpeedSubtitle;
-
-  /// No description provided for @chatPrefillSpeed.
-  ///
-  /// In en, this message translates to:
-  /// **'Prefill {speed}'**
-  String chatPrefillSpeed(String speed);
-
-  /// No description provided for @chatDecodeSpeed.
-  ///
-  /// In en, this message translates to:
-  /// **'Decode {speed}'**
-  String chatDecodeSpeed(String speed);
-
-  /// No description provided for @chatSpeedUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Unavailable'**
-  String get chatSpeedUnavailable;
-
   /// No description provided for @v2McpEmpty.
   ///
   /// In en, this message translates to:
@@ -1259,8 +1157,20 @@ abstract class AppLocalizations {
   /// No description provided for @serverConfigUseMmapSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Improves model loading performance'**
+  /// **'Map the model file into memory to allow on-demand reads.'**
   String get serverConfigUseMmapSubtitle;
+
+  /// No description provided for @serverConfigLazyMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Load on demand from storage'**
+  String get serverConfigLazyMode;
+
+  /// No description provided for @serverConfigLazyModeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Read supported tensors such as Qwen4’s n-gram table as needed. Auto applies only to tensors larger than 4 GiB. This can save RAM but may slow inference.'**
+  String get serverConfigLazyModeDescription;
 
   /// No description provided for @serverConfigCustomEnvironment.
   ///
@@ -1697,6 +1607,12 @@ abstract class AppLocalizations {
   /// **'Only .gguf files are supported.'**
   String get modelErrorUnsupportedGgufFile;
 
+  /// No description provided for @modelOperationInvalidGgufShards.
+  ///
+  /// In en, this message translates to:
+  /// **'Use all GGUF shards of one model and quantization. Select them together when copying, or keep them in the same folder for an external model.'**
+  String get modelOperationInvalidGgufShards;
+
   /// No description provided for @modelErrorSelectedModelFileMissing.
   ///
   /// In en, this message translates to:
@@ -2060,7 +1976,7 @@ abstract class AppLocalizations {
   /// No description provided for @modelAddGgufDesc.
   ///
   /// In en, this message translates to:
-  /// **'A single GGUF model file for llama.cpp'**
+  /// **'Select one GGUF model file or all its shards together'**
   String get modelAddGgufDesc;
 
   /// No description provided for @modelAddMnnDir.
@@ -6154,6 +6070,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Select a search service or configure one in settings.'**
   String get searchSelectService;
+
+  /// No description provided for @chatContextChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Send a message to measure the current context.'**
+  String get chatContextChanged;
+
+  /// No description provided for @chatContextUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'Context usage'**
+  String get chatContextUsage;
+
+  /// No description provided for @chatContextTokens.
+  ///
+  /// In en, this message translates to:
+  /// **'{used} / {capacity} tokens'**
+  String chatContextTokens(String used, String capacity);
+
+  /// No description provided for @chatContextActual.
+  ///
+  /// In en, this message translates to:
+  /// **'Backend token count'**
+  String get chatContextActual;
+
+  /// No description provided for @chatContextUnknownCapacity.
+  ///
+  /// In en, this message translates to:
+  /// **'Context limit unavailable. No percentage is shown without backend data.'**
+  String get chatContextUnknownCapacity;
+
+  /// No description provided for @chatContextActualNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Latest response usage snapshot, including cached tokens; not cumulative billing. Drafts and changed conversations require a new measurement.'**
+  String get chatContextActualNote;
+
+  /// No description provided for @chatContextBackendCapacity.
+  ///
+  /// In en, this message translates to:
+  /// **'Context limit reported by the running backend.'**
+  String get chatContextBackendCapacity;
+
+  /// No description provided for @chatContextUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Token count unavailable'**
+  String get chatContextUnavailable;
+
+  /// No description provided for @chatSpeedEstimated.
+  ///
+  /// In en, this message translates to:
+  /// **'estimated'**
+  String get chatSpeedEstimated;
+
+  /// No description provided for @chatTokenUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown'**
+  String get chatTokenUnknown;
+
+  /// No description provided for @chatInputTokenUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'Input {count} (cached {cached})'**
+  String chatInputTokenUsage(String count, String cached);
+
+  /// No description provided for @chatOutputTokenUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'Output {count}'**
+  String chatOutputTokenUsage(String count);
+
+  /// No description provided for @settingsGenerationSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Show generation stats'**
+  String get settingsGenerationSpeed;
+
+  /// No description provided for @settingsGenerationSpeedSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show speeds, input/output tokens and cache hits below each reply'**
+  String get settingsGenerationSpeedSubtitle;
+
+  /// No description provided for @chatPrefillSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Prefill {speed}'**
+  String chatPrefillSpeed(String speed);
+
+  /// No description provided for @chatDecodeSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Decode {speed}'**
+  String chatDecodeSpeed(String speed);
+
+  /// No description provided for @chatSpeedUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Unavailable'**
+  String get chatSpeedUnavailable;
 }
 
 class _AppLocalizationsDelegate

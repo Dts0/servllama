@@ -14,9 +14,9 @@ import tarfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "v0.8.0"
-BUILD = "b11960"
-COMMIT = "8642541b255bfb5dc39cd351a178be09013a55d6"
+VERSION = "v1.2.0"
+BUILD = "b13368"
+COMMIT = "7b923e60af99239b876f33c192b736623ab573cf"
 BASE_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{BUILD}"
 CORE = {
     "libllama-server.so", "libllama-server-impl.so", "libllama-common.so",
@@ -29,16 +29,16 @@ CPU_VARIANTS = {
 DSP_NAMES = {f"libggml-htp-v{version}.so" for version in (73, 75, 79, 81, 85)}
 VARIANTS = {
     "cpu": {
-        "archive": "llama-b11960-bin-android-arm64.tar.gz",
-        "sha256": "77d9f19fad41d6d8efbc29bcc1c1ab60a605018564cfc32203892eb1973ba4b9",
+        "archive": f"llama-{BUILD}-bin-android-arm64.tar.gz",
+        "sha256": "a0c7515f835dcc79ee53e67d4153fe90c7737539ef4d77ecacbe7ed3233f8c84",
         "backends": ["cpu", "rpc"],
         "minSdk": 28,
         "required": CORE | CPU_VARIANTS,
         "external": set(),
     },
     "snapdragon": {
-        "archive": "llama-b11960-bin-android-arm64-snapdragon.tar.gz",
-        "sha256": "b5f404eee508c2429d136cc95bcae2c6e1556612175fe3ccc223ac147a1a17cf",
+        "archive": f"llama-{BUILD}-bin-android-arm64-snapdragon.tar.gz",
+        "sha256": "dcce19413c25b302410848bd38c3ca2af44839f4fb72933778870e914fdd83af",
         "backends": ["cpu", "opencl", "hexagon", "rpc"],
         "minSdk": 34,
         "required": CORE | DSP_NAMES | {

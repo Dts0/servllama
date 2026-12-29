@@ -49,7 +49,7 @@ class RuntimeTest(unittest.TestCase):
                         elf(164 if name in runtime.DSP_NAMES else 183,
                             4096 if name in runtime.DSP_NAMES else 16384,
                             dependency if name == "libggml.so" else None))
-                member = tarfile.TarInfo(f"llama-b11960/{source_name}")
+                member = tarfile.TarInfo(f"llama-{runtime.BUILD}/{source_name}")
                 member.size = len(data)
                 archive.addfile(member, io.BytesIO(data))
             if extra:
@@ -106,19 +106,19 @@ class RuntimeTest(unittest.TestCase):
             runtime.read_payload(self.archive(omitted="libllama.so"), "cpu")
 
     def test_rejects_archive_traversal(self):
-        member = tarfile.TarInfo("llama-b11960/../../outside")
+        member = tarfile.TarInfo(f"llama-{runtime.BUILD}/../../outside")
         with self.assertRaisesRegex(ValueError, "Unsafe archive member"):
             runtime.read_payload(self.archive(extra=member), "cpu")
         self.assertFalse((self.root.parent / "outside").exists())
 
     def test_rejects_runtime_symlink(self):
-        member = tarfile.TarInfo("llama-b11960/libllama.so")
+        member = tarfile.TarInfo(f"llama-{runtime.BUILD}/libllama.so")
         member.type, member.linkname = tarfile.SYMTYPE, "../../outside"
         with self.assertRaisesRegex(ValueError, "regular file"):
             runtime.read_payload(self.archive(omitted="libllama.so", extra=member), "cpu")
 
     def test_rejects_duplicate_runtime(self):
-        member = tarfile.TarInfo("llama-b11960/subdir/libllama.so")
+        member = tarfile.TarInfo(f"llama-{runtime.BUILD}/subdir/libllama.so")
         with self.assertRaisesRegex(ValueError, "Duplicate runtime file"):
             runtime.read_payload(self.archive(extra=member), "cpu")
 
@@ -144,8 +144,17 @@ class RuntimeTest(unittest.TestCase):
         manifest = self.prepare()
         self.assertFalse((jni / "libggml-hexagon.so").exists())
         self.assertEqual((jni / "libservllama_crispasr.so").read_bytes(), b"keep")
-        self.assertEqual(manifest["version"], "v0.8.0")
+        self.assertEqual(manifest["version"], "v1.2.0")
+        self.assertEqual(manifest["source"]["buildTag"], "b13368")
         self.assertEqual(manifest["minSdk"], 28)
+
+    def test_audit_rejects_previous_build_with_current_version_label(self):
+        # Simulate an APK and manifest created together from a stale archive.
+        with patch.object(runtime, "BUILD", "b11960"):
+            report = self.make_apk()
+        self.assertFalse(report["passed"])
+        self.assertIn("llama.cpp provenance does not match the pinned official release",
+                      report["errors"])
 
     def test_cpu_audit_does_not_require_hexagon(self):
         report = self.make_apk()
