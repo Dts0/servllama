@@ -1,0 +1,20 @@
+name: Set up ServLlama
+description: Install the pinned Flutter and Python toolchains and locked packages
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.12'
+    - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+      with:
+        flutter-version-file: .fvmrc
+        channel: stable
+        cache: true
+        pub-cache: true
+    - name: Install locked packages from pub.dev
+      shell: bash
+      run: |
+        # Use the upstream registry on hosted runners. Keep every version and SHA-256.
+        sed -i 's#https://pub.flutter-io.cn#https://pub.dev#g' pubspec.lock
+        flutter pub get --enforce-lockfile

@@ -143,6 +143,8 @@ Report bugs and suggestions through [GitHub Issues](https://github.com/ArkaneFan
 
 For source development, see [AGENTS.md](AGENTS.md). Native preparation is documented in [the llama.cpp build notes](patches/llama.cpp/README.md) and [the speech build script](tool/build_speech_native.ps1); the MNN plugin is maintained in [mnn_engine](https://github.com/ArkaneFans/mnn_engine). Detailed feature and technical documents live in [docs/engineering](docs/engineering).
 
+Branch pushes and pull requests run automated tests. Pushes to `dev_gui` also produce an ARM64 CPU test APK under **Artifacts** in GitHub Actions. See the [CI guide](.github/CI.md) for verification and test signing.
+
 ## Acknowledgements
 
 - [llama.cpp](https://github.com/ggml-org/llama.cpp), [MNN](https://github.com/alibaba/MNN), and [mnn_engine](https://github.com/ArkaneFans/mnn_engine) for local LLM inference.

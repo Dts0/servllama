@@ -143,6 +143,8 @@ ServLlama 是一款开源 Android AI 应用，把本地模型和云端供应商�
 
 源码开发约定见 [AGENTS.md](AGENTS.md)。原生产物准备可参考 [llama.cpp 构建说明](patches/llama.cpp/README.md) 与 [语音构建脚本](tool/build_speech_native.ps1)，MNN 插件在 [mnn_engine](https://github.com/ArkaneFans/mnn_engine) 独立维护。功能与技术文档统一放在 [docs/engineering](docs/engineering)。
 
+推送分支或提交 PR 会自动运行测试。推送到 `dev_gui` 还会生成 ARM64 CPU 测试 APK，可在 GitHub Actions 对应运行的 **Artifacts** 中下载。固定测试签名和校验步骤见 [CI 说明](.github/CI.md)。
+
 ## 致谢
 
 - [llama.cpp](https://github.com/ggml-org/llama.cpp)、[MNN](https://github.com/alibaba/MNN) 与 [mnn_engine](https://github.com/ArkaneFans/mnn_engine)：本地大模型推理。
