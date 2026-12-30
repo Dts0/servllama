@@ -26,7 +26,7 @@ class LibraryModel {
   final String id;
 
   /// Engine/API model identifier. For GGUF and MNN it follows [name], including
-  /// rename; external model directory names are independent of this value.
+  /// rename. MobiInfer uses a stable package ID independent of its alias.
   final String runtimeId;
 
   final InferenceEngine engine;
@@ -34,7 +34,7 @@ class LibraryModel {
   final int sizeBytes;
   final DateTime importedAt;
 
-  /// GGUF file path, or MNN model directory path.
+  /// GGUF file path or the directory of a multi-file package.
   final String storagePath;
 
   final bool supportsVision;

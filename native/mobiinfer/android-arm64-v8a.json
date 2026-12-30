@@ -1,0 +1,105 @@
+{
+  "version": "v0.5.15",
+  "commit": "8bb990f6b4dc683f914ffcb737e8681490f43fdc",
+  "url": "https://github.com/IPADS-SAI/Mobiinfer-Android/releases/download/v0.5.15/MobiInfer-Android-v0.5.15.apk",
+  "sha256": "44d89bb1b0d99dc5436834f54ff6c9327749b0a09e7146a4fa401b958cf6e815",
+  "noticeSha256": "f45b0a2acba4b9aadc5f6a1d13a6c069b3589f263f367afa8df3a76dc3e2dc5c",
+  "libraries": [
+    {
+      "source": "libomp.so",
+      "name": "libmobi_omp.so",
+      "bytes": 961440,
+      "sha256": "268e38fc67be1ca5159b04d2ddfc6ded1e417bb1d00ec3e3f8f832f432319cd3"
+    },
+    {
+      "source": "libggml-base.so",
+      "name": "libmobi_ggml-base.so",
+      "bytes": 1229048,
+      "sha256": "4b09353a25929d791524c83ae6f0499ca23387b68325ce8a4d130d70199bd98c"
+    },
+    {
+      "source": "libggml-cpu.so",
+      "name": "libmobi_ggml-cpu.so",
+      "bytes": 1487376,
+      "sha256": "b7ad146e76b386129449abd2b20d8952aa8db1c7f777b0785243b8bc9792126c"
+    },
+    {
+      "source": "libggml-hexagon.so",
+      "name": "libmobi_ggml-hexagon.so",
+      "bytes": 1696176,
+      "sha256": "593a0b254a868110fc282b1b0cb15beae324866e7c4ba3a416f5708db75cb772"
+    },
+    {
+      "source": "libggml-vulkan.so",
+      "name": "libmobi_ggml-vulkan.so",
+      "bytes": 51392296,
+      "sha256": "2f669cac6cd4cf21ec2fe32e719e682dd1352e2360f084916eb8289aec319f1e"
+    },
+    {
+      "source": "libggml.so",
+      "name": "libmobi_ggml.so",
+      "bytes": 63568,
+      "sha256": "e627b857ce9df7077f7e078d5e6341d56fbe684dd8d060863cb53a66c0def2d2"
+    },
+    {
+      "source": "libllama.so",
+      "name": "libmobi_llama.so",
+      "bytes": 5566976,
+      "sha256": "7d96902984f97944141313b39bb31bb083d3f10cc2b660e126ce797f1a59285d"
+    },
+    {
+      "source": "libllama-common.so",
+      "name": "libmobi_llama-common.so",
+      "bytes": 3891928,
+      "sha256": "a347d33e99ff3fde8060179c5bea0120d59c2a37c3e054fa9a4882b9e62f457a"
+    },
+    {
+      "source": "libmtmd.so",
+      "name": "libmobi_mtmd.so",
+      "bytes": 999272,
+      "sha256": "66c6d313c8a073543524bb7b1368962bffeb4af96905d89695496204323289c4"
+    },
+    {
+      "source": "libomni.so",
+      "name": "libomni.so",
+      "bytes": 1796824,
+      "sha256": "82f60c1b60a260a1e7c88565fa43ed3ad1fa34f4445b22449ac7d037c1d79659"
+    },
+    {
+      "source": "libmobiinfer.so",
+      "name": "libmobiinfer.so",
+      "bytes": 4192384,
+      "sha256": "ee7785eea03996df12e1340b0fade695cec7ba2e0f0eee4f6b51e6883eb976ad"
+    },
+    {
+      "source": "libggml-htp-v73.so",
+      "name": "libggml-htp-v73.so",
+      "bytes": 1816680,
+      "sha256": "1963dacef101ad34cda787ed46eca7e17c3524aa80b756663e8f19b17400e8ca"
+    },
+    {
+      "source": "libggml-htp-v75.so",
+      "name": "libggml-htp-v75.so",
+      "bytes": 1718344,
+      "sha256": "8002d7c5616d643820fbf9b6121e5785f2b8996564634ee4f37bb2a8b227da4b"
+    },
+    {
+      "source": "libggml-htp-v79.so",
+      "name": "libggml-htp-v79.so",
+      "bytes": 1722856,
+      "sha256": "5c7007c92907024f9a16e389d30dbbc5862723f8553b60450e7bd167935fdcf0"
+    },
+    {
+      "source": "libggml-htp-v81.so",
+      "name": "libggml-htp-v81.so",
+      "bytes": 1764200,
+      "sha256": "99abb1533b3932da7e885b54a30dd6d64cc8d9dcb2f222de5c665093ab9cbed7"
+    },
+    {
+      "source": "libggml-htp-v85.so",
+      "name": "libggml-htp-v85.so",
+      "bytes": 1764200,
+      "sha256": "7fc1c236aaa5e8de2a86868d6f55436d0a36ee6cdfd543a28c7126c8ac1bdf25"
+    }
+  ]
+}

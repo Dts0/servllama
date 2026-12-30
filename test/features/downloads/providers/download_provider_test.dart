@@ -17,6 +17,7 @@ import 'package:servllama/core/repositories/local_model_repository.dart';
 import 'package:servllama/core/repositories/unified_model_repository.dart';
 import 'package:servllama/core/services/app_l10n_service.dart';
 import 'package:servllama/core/services/model_name_coordinator.dart';
+import 'package:servllama/core/services/mobiinfer_model_store.dart';
 import 'package:servllama/features/downloads/models/download_task.dart';
 import 'package:servllama/features/downloads/models/download_task_view.dart';
 import 'package:servllama/features/downloads/models/model_hub.dart';
@@ -48,6 +49,99 @@ void main() {
         await tempDirectory.delete(recursive: true);
       }
     });
+
+    test(
+      'HQ2 uses one persistent task, supports pause, resume and install',
+      () async {
+        final store = _MobiInferStore();
+        final repository = _MemoryTaskRepository([]);
+        final db = AppDatabase.memory();
+        addTearDown(db.close);
+        final catalog = UnifiedModelRepository(
+          database: db,
+          mobiInferStore: store,
+        );
+        var refreshes = 0;
+        final provider = DownloadProvider(
+          taskRepository: repository,
+          unifiedModelRepository: catalog,
+          mobiInferStore: store,
+          settingsStore: _MemorySettingsStore(),
+          onLibraryChanged: () async {
+            refreshes++;
+          },
+        );
+        addTearDown(provider.dispose);
+
+        final task = await provider.enqueueMobiInfer();
+        await _waitFor(() => store.attempts == 1);
+        expect(task.engine, InferenceEngine.mobiInfer);
+        expect(task.receivedBytes, 42);
+        expect(task.totalBytes, MobiInferModelStore.totalBytes);
+        expect((await repository.listTasks()).single.id, task.id);
+        await provider.pause(task.id);
+        await _waitFor(() => store.cancels == 1);
+        expect(task.status, DownloadStatus.paused);
+        expect(refreshes, 0);
+        expect(store.discards, 0);
+        await provider.resume(task.id);
+        await _waitFor(() => store.attempts == 2);
+        store.installed = tempDirectory;
+        store.pending.complete();
+        await _waitFor(() => provider.tasks.isEmpty);
+        expect(refreshes, 1);
+        expect(
+          (await catalog.listModelsFor(
+            InferenceEngine.mobiInfer,
+          )).single.runtimeId,
+          MobiInferModelStore.modelId,
+        );
+        expect(store.discards, 0);
+        expect(await repository.listTasks(), isEmpty);
+      },
+    );
+
+    test(
+      'HQ2 cancellation waits for the writer and discards partial files',
+      () async {
+        final store = _MobiInferStore();
+        final provider = DownloadProvider(
+          taskRepository: _MemoryTaskRepository([]),
+          mobiInferStore: store,
+          settingsStore: _MemorySettingsStore(),
+        );
+        addTearDown(provider.dispose);
+        final task = await provider.enqueueMobiInfer();
+        await _waitFor(() => store.attempts == 1);
+        await provider.cancel(task.id);
+        expect(store.cancels, 1);
+        expect(store.discards, 1);
+        expect(provider.tasks, isEmpty);
+      },
+    );
+
+    test(
+      'HQ2 integrity failures stay in the queue without a hub switch',
+      () async {
+        final store = _MobiInferStore();
+        final provider = DownloadProvider(
+          taskRepository: _MemoryTaskRepository([]),
+          mobiInferStore: store,
+          settingsStore: _MemorySettingsStore(),
+        );
+        addTearDown(provider.dispose);
+        final task = await provider.enqueueMobiInfer();
+        await _waitFor(() => store.attempts == 1);
+        store.pending.completeError(
+          const MobiInferDownloadException(MobiInferDownloadError.checksum),
+        );
+        await _waitFor(() => task.status == DownloadStatus.failed);
+        expect(task.errorDetail, DownloadErrorKind.integrity.name);
+        await provider.switchSource(task.id, ModelHubSource.huggingFace);
+        expect(task.source, ModelHubSource.modelScope);
+        expect(store.attempts, 1);
+      },
+    );
 
     test(
       'startup restores task metadata without starting network work',
@@ -689,4 +783,45 @@ class _ThrowingNameCoordinator extends ModelNameCoordinator {
       ModelOperationErrorCode.modelNameExists,
     );
   }
+}
+
+class _MobiInferStore implements MobiInferModelStore {
+  var attempts = 0;
+  var cancels = 0;
+  var discards = 0;
+  late Completer<void> pending;
+
+  Directory? installed;
+  @override
+  Future<Directory?> installedDirectory() async => installed;
+  @override
+  Future<String> currentName() async => MobiInferModelStore.displayName;
+
+  @override
+  Future<void> download({
+    required void Function(int received, int total) onProgress,
+    String name = MobiInferModelStore.displayName,
+  }) {
+    attempts++;
+    pending = Completer<void>();
+    onProgress(42, MobiInferModelStore.totalBytes);
+    return pending.future;
+  }
+
+  @override
+  void cancel() {
+    cancels++;
+    pending.completeError(
+      const MobiInferDownloadException(MobiInferDownloadError.cancelled),
+    );
+  }
+
+  @override
+  Future<void> discardPartial() async {
+    expect(pending.isCompleted, isTrue);
+    discards++;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

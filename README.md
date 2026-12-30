@@ -61,11 +61,15 @@ Cloud chat does not require starting the local server.
 2. Select the installed local model in the chat model picker. ServLlama loads it and starts the local service.
 3. Start chatting. For vision-capable GGUF models, also download or import a compatible projector (`mmproj`).
 
+#### MobiInfer on Snapdragon SM8850
+
+In the signed `dev_gui` APK, stop the active engine and select **MobiInfer** on the server page. Download the dedicated Qwen4-35B-A3B HQ2 package (23.79 GB), select it, and start with a 4096-token context. This text-only engine requires Android 12 or later and listens on loopback. Existing GGUF files remain available under llama.cpp. See the [device test and licensing notes](native/mobiinfer/README.md).
+
 #### Qwen4-35B-A3B and split GGUF models
 
-Choose Hugging Face in **Discover** and search for [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF). Select one quantization to download all its shards. For local import, select all shards of one quantization together and keep their original names. Choose the vision projector separately and omit MTP draft files.
+Choose Hugging Face in **Discover** and search for [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF). Select one quantization to download all its shards. For local import, select all shards of one quantization together and keep their original names. For an external model, keep all shards together in one directory and select any one of them. Choose the vision projector separately and omit MTP draft files.
 
-Under **Server config → Advanced**, turn on **Use mmap**, set **Load on demand from SSD**, then reload the model. **Auto** reads supported tensors on demand only above 4 GiB. **Enable** reads rows of the Qwen4 n-gram table as needed. **Disable** increases resident memory requirements. Reads use the storage holding the imported files, typically internal flash on Android. Other weights and the KV cache still need RAM. Start with CPU and a short context.
+Under **Server config → Advanced**, turn on **Use mmap**, set **Load on demand from storage**, then reload the model. **Auto** reads supported tensors on demand only above 4 GiB. **Enable** reads rows of the Qwen4 n-gram table as needed. **Disable** increases resident memory requirements. Reads use the storage holding the imported files, typically internal flash on Android. Other weights and the KV cache still need RAM. Start with CPU and a short context.
 
 With the `dev_gui` CPU APK, turn on **Preload weights and read n-grams on demand (experimental)**, then set **Weight preload budget**. Choose 0.5–24 GiB in 0.5 GiB steps. Dense and shared weights take priority. The remaining weights use mmap. **All main weights** retains the previous full preload mode. Qwen4’s n-gram table remains file-backed in both modes.
 

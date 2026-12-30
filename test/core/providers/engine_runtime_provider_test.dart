@@ -100,10 +100,19 @@ void main() {
             );
           final llama = _FakeEngineAdapter(InferenceEngine.llamaCpp);
           final mnn = _FakeEngineAdapter(InferenceEngine.mnn);
-          final adapter = engine == InferenceEngine.mnn ? mnn : llama;
+          final mobi = _FakeEngineAdapter(InferenceEngine.mobiInfer);
+          final adapter = switch (engine) {
+            InferenceEngine.mnn => mnn,
+            InferenceEngine.llamaCpp => llama,
+            InferenceEngine.mobiInfer => mobi,
+          };
+          final expectedHost = engine == InferenceEngine.mobiInfer
+              ? '127.0.0.1'
+              : '0.0.0.0';
           final provider = _provider(
             llama: llama,
             mnn: mnn,
+            mobi: mobi,
             settingsLoader: settingsLoader,
           );
           addTearDown(provider.dispose);
@@ -111,7 +120,7 @@ void main() {
           await provider.selectModel('first');
           await provider.toggle();
           expect(adapter.startSettings, same(settingsLoader.settings));
-          expect(provider.host, '0.0.0.0');
+          expect(provider.host, expectedHost);
           expect(provider.port, 9091);
           expect(provider.apiKey, 'configured-key');
 
@@ -126,7 +135,7 @@ void main() {
           expect(adapter.startCount, 2);
           expect(adapter.stopCount, 1);
           expect(adapter.startSettings, same(settingsLoader.settings));
-          expect(provider.host, '0.0.0.0');
+          expect(provider.host, expectedHost);
           expect(provider.port, 9092);
           expect(provider.apiKey, 'changed-key');
         },
@@ -433,12 +442,14 @@ void main() {
 EngineRuntimeProvider _provider({
   required _FakeEngineAdapter llama,
   required _FakeEngineAdapter mnn,
+  _FakeEngineAdapter? mobi,
   ServerLaunchSettingsLoader? settingsLoader,
 }) {
   return EngineRuntimeProvider(
     kvStorage: KvStorage(),
     llamaCppAdapter: llama,
     mnnAdapter: mnn,
+    mobiInferAdapter: mobi,
     settingsLoader: settingsLoader ?? _FixedSettingsLoader(),
     localIpResolver: () async => null,
   );

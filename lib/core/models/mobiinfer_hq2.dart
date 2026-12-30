@@ -1,0 +1,76 @@
+// Qwen4 HQ2 text model with DFlashSpine IQ2, MobiInfer Android v0.5.15.
+// Derived from the pinned ModelScope revision's SHA256SUMS (SHA-256
+// d9e46da52b302204ecfc81b4f408a18b351f2430bd0f06d762b29020acab0851)
+// and repo/files sizes. Never use a remote filename to construct a local path.
+class MobiInferHq2 {
+  static const repo = 'fengerhu1/Qwen4-35B-A3B-gguf-hexagon-iq2-nl-g16';
+  static const revision = '66032fcc930ea14dba5da24ae57fe00e436f4d93';
+  static const totalBytes = 23787725955;
+
+  static final files = Map<String, ({int bytes, String sha256})>.unmodifiable({
+    'experts-htp-tiled/manifest.json': (
+      bytes: 309699,
+      sha256:
+          'd2e12b9fcd24dcad716c278fc46546409b5bf9f489a416c05658b2b9fd816e8e',
+    ),
+    'models/Qwen4-35B-A3B-DFlashSpine-IQ2.gguf': (
+      bytes: 347373728,
+      sha256:
+          '2c257e824c745217f60f652a453d5ec7073419f1b02eeecf5c45eca819919793',
+    ),
+    'models/qwen4-les-hexagon.gguf': (
+      bytes: 13373712928,
+      sha256:
+          '8ca5655f81363aa4fa3fc9b010f9a3ee8042a30ef9f3163a769dc41116ed1a49',
+    ),
+
+    for (final (index, hash) in _layers.indexed)
+      'experts-htp-tiled/layer_${index.toString().padLeft(3, '0')}.bin': (
+        bytes: 251658240,
+        sha256: hash,
+      ),
+  });
+
+  static const _layers = [
+    'e976f7aefbdbda01578628ba89260b647cc0fdeb0022ef6da08ef7a1ca440f5e',
+    '2a29418d8f7621e387683516d94ed97eab1446116136dc91f7024e3444cf542e',
+    'f79bf0133cb39cc9377f99880923b469dd92b8e75802480dc3d4538ae79fae97',
+    '81207fe20e01da9202df4f4d0688bedd066050856bd8c62f9c239a5961274243',
+    'cf7d0cbdedb626ddab8cf071a6c9f60d853472f776224611d6131856ab3a300c',
+    'f7eacc8b7c416530759b3943606fe3a74f9c5188ab65ab5a735fbb642f4ad83f',
+    '666e22b15990732a3d51ba12a6bf0437bb671f8aa33f9f1535ca21f055e7dc48',
+    'd1d9a5512ca86a6abef994dff9afd6b486aa0208110dc539f9e2a3f699e01a29',
+    'c979d80d9083fbdb9290554ed083be405c893e4fdd1f5a57c0eee377939c0704',
+    '41680a0973002e66bb953c5de854830ed738dab115ed349cce50dfc5be91672f',
+    '8489f9420b5abe314563561801648203b82bc7458a6f9658bbdee7caea257b9f',
+    '8af320b6485bf4031ddd2455d2e3e193f987127b97fcfdd4a60fb36408554434',
+    '46b2d1132eba3364bc5fbdeb4137a6ec26680e760d744a26e90c6b4ddeec8f81',
+    'ecf9b7c51f9ea5c9f26c42688e768d91873a5a7716c7b4e8a2b4c8591dc31dc4',
+    '937042ac1e6b7068df5bac4997f88fe0b9fd60373b0e51af2f40af12c160094b',
+    '392f038787051557e94bece424cf6c5d7724d1af6f17fe8ee00063327d911ea1',
+    'f7792c0cc9e76c609b9f5db20d5da9d3243733712211d47ff47e478863392ef1',
+    '53c534301aa56f677be0660f644a05266f8b5f610b3f535cf898b8a1adffbd17',
+    '8a8cd65f384ac836ff81a14b4125602567bbc28530de6a428cb8bc394ce1c55f',
+    'dfc0a9078a65365f8b9099f5568706f90e788301ddcae2832aaa789dc7c3a049',
+    'b9909d698a1b999eb6a481f1ffecb1681c3317321abc8e8328f292d4c3871231',
+    '58ff2036bdf7db10cd6a61f93150c5948f0cf31f484fd33d737c25197e73c105',
+    'e27fdb05980d60dbc0d72d8b83a202ec0e09bce4059b2e793ac175333849e828',
+    '9c3f083f8309a4e5573c6a852a89efa45352087b95d1d8f88eb043cb905eb1ae',
+    '8ecb90a95dc936d43d1a13a34391635d1ad2eb987b6861b2a600f407a3634d35',
+    'ecc4eedad893a2ce2c3fb753599393cf3ca6805857711c244b630f484f36e581',
+    'd095a003b8dba3fb983f30adad6fba638a1381f1be40dcd7b956e79ea39cc5de',
+    '0ff36c1faac50b9a1876dc6149508c7d353a21b1cba46b5c1a5b91706b3727d8',
+    '892efcabb70c52060506f829cba124596a25c3ee5fbf963d299d3059e319e937',
+    'd54c19242819ee60d920fae59d4ce0e6faf92dd8898dd773b2b5bffb3f49de2f',
+    'edbf4bd5192bdd823b484a4d5805b9a67629926d075e16b4367750e6f7c98439',
+    'ae756f384d2e55ac2e3675c77803f073c29a472e682ec88616cc01a56cdb8401',
+    '2a64da16cf78587b85fdb0fe294e90da8f1a3a1a6402664663442961d2c2120e',
+    'bb7cb91e0ce146c52cc051a94a33e04ff87dcfb94be48843e8a654aaa7954a14',
+    '8a361d2ff85e9377598a60501a122103b7ef6cd3b67d3ab65a9969a9791c63ad',
+    'ee7de308394187ff127621a8de6194083c03288c4b1bbdb5f22601d209dab3aa',
+    'f51c9f5ba60038d7da97a40bfcd8cc6002e1c32c69e63304554f4cd4387ff982',
+    '08c2e43430d67f141c152263aa81ec2599d152dd4eb5c1117895b1fde3bf9afb',
+    'a25e532db0b89288022fba930a760e077726a05367c1b46e714f24ca4514a455',
+    'ee658b901a7a0d1761505ef886d6f54bec4a2f522febd1fd0a8571b341b29a15',
+  ];
+}

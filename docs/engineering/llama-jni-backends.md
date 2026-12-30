@@ -41,3 +41,7 @@ flowchart TD
 原生日志按 `runId` 有界缓冲，经 Messenger 和 Flutter EventChannel 进入 `AppLogger`；退出事件前先发送剩余日志。厂商驱动直接写入 logcat 的消息不经过这条回调链路。
 
 构建与原生补丁见 [patches/llama.cpp/README.md](../../patches/llama.cpp/README.md)，配置见 [llama-server-settings.md](llama-server-settings.md)。独立 Service 的 NPU 可用性、功耗和驱动释放需要在骁龙真机验证。
+
+## dev_gui 构建
+
+只有清单里仅包含 `version` 的源码构建使用上述 JNI 桥接。官方预编译包和带热门专家补丁的 CPU 包使用独立进程，通过 `--list-devices` 查询设备和预加载能力。CI 测试包内的 MobiInfer 使用自己的 `:mobiinfer` 服务及专用模型，不参与 llama.cpp 的设备探测。

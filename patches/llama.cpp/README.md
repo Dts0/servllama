@@ -1,75 +1,66 @@
-# llama.cpp Android runtimes
+# llama.cpp Android 原生构建
 
-The upstream source-build workflow remains the default. Its version-only
-`assets/bin/llama_server_manifest.json` is supported directly by app packaging
-and APK verification. Official prebuilts are a separate opt-in route below.
-Source builds retain Android API 28 and CPU/OpenCL/Hexagon; the optional official
-Snapdragon archive instead requires API 34. Do not apply that API 34 requirement
-to the source-build route. API 28 is a build target, not a guarantee of device
-compatibility: source OpenCL/Hexagon builds still need the relevant Qualcomm
-vendor libraries and supported hardware.
+本目录维护 JNI 补丁、桥接头文件和原生构建脚本。`0002-servllama-jni-server.patch` 为 `llama-server` 暴露生命周期、设备探测和日志回调接口；Android JNI 桥接库由 Gradle 编译，在私有 Service 进程内运行，设计见 [llama-jni-backends.md](../../docs/engineering/llama-jni-backends.md)。
 
-## Default: source build (OpenCL + Hexagon)
+当前 JNI 补丁和手动 JNI 工作流默认源码版本为 `v1.2.0`。此路径使用所选源码，直接检查补丁是否可应用，不依赖原生构建记录或文件哈希。在此路径中，`assets/bin/llama_server_manifest.json` 只保存应用显示用的版本号。
 
-Default workflow source: **llama.cpp v1.2.0**. The bundled app version remains defined by `assets/bin/llama_server_manifest.json`; changing the workflow does not replace its native binaries.
+补丁沿用上游在模型加载前安装关闭回调、推理队列保留停止状态的实现，仅接入 JNI 的运行控制和日志。CPU 的信号线程仍由上游管理；JNI 不安装进程信号处理器。
 
-- Preset: `CMakeUserPresets.servllama.json`. Copy it to the llama.cpp root as `CMakeUserPresets.json`.
-- Optional patch: `0001-hexagon-skip-unsupported-devices.patch` (written for v0.4.1)
-- Image: `ghcr.io/snapdragon-toolchain/arm64-android:v0.8`
-- Build script: `build_snapdragon_android.sh`
+## 选择构建路径
 
-The optional patch stops llama.cpp v0.4.1 from registering a dummy `HTP0` on SoCs below Hexagon v73, such as Snapdragon 8 Gen 1. It is disabled by default for newer upstream releases, not automatically rewritten or silently skipped if selected.
+| 目标 | 准备命令或工作流 | 探测和执行 |
+|---|---|---|
+| `dev_gui` 测试 APK | `python tool/build_llama_cpu.py --jobs 4`，再运行 `python tool/prepare_mobiinfer.py` | llama.cpp 通过子进程探测和执行，MobiInfer 在单独的 `:mobiinfer` 服务中运行 |
+| Snapdragon JNI 源码包 | `.github/workflows/build-llama-server-android.yml` | 在 `:llama` 中探测，CPU 通过子进程执行，硬件加速经 JNI |
+| 官方预编译包 | `tool/prepare_llama_runtime.py` | 通过子进程探测和执行 |
 
-`libggml-htp-v*.so` are Hexagon ELF files. Do not strip them with the Android NDK `llvm-strip`.
+三种来源使用各自的清单和 ABI。Gradle 仅为只含版本号的 JNI 源码包编译桥接库。部分权重常驻、热门专家和命中率日志需要打过 `0002-partial-preload.patch` 的 CPU 包，JNI 源码包使用独立的 `0002-servllama-jni-server.patch`。两个补丁分别用于各自的构建流程。
 
-Image v0.8 provides Android NDK r29, Hexagon SDK 6.7.0.0 and Hexagon Tools 21.0.04. It does not set `OPENCL_SDK_ROOT`; OpenCL headers and `libOpenCL.so` come from the NDK sysroot. `HEXAGON_SDK_ROOT` and `HEXAGON_TOOLS_ROOT` are set in the image.
+[MobiInfer 的 16 个运行库](../../native/mobiinfer/README.md)由 CI 单独校验，不能与含其他 Hexagon DSP 文件的 llama.cpp 发行包混用。更换发行包时请使用干净的构建目录，同时更新清单与库，保留语音和 MNN 所需文件。构建测试 APK 后，用 `python tool/verify_android_bundle.py <apk> --require-mobiinfer` 检查两组运行库。
 
-Upstream enabled Hexagon v85 and switched from `toolv19` to `toolv21` in [#30854](https://github.com/ggml-org/llama.cpp/pull/30854), together with image v0.8. Using image v0.7 (SDK 6.6 / Tools 19) with that newer source can compile a target named v85 with v68 flags and fail on missing HVX intrinsics such as `Q6_Vw_equals_Vsf`. Keep the source and toolchain compatible; do not disable compiler errors or force a different DSP architecture to work around this.
+## JNI 源码包的 CI 构建与导入
 
-The image follows upstream's [Snapdragon CI](https://github.com/ggml-org/llama.cpp/blob/master/.github/workflows/build-and-test-snapdragon.yml) and [release workflow](https://github.com/ggml-org/llama.cpp/blob/master/.github/workflows/release.yml). Upstream publishes Android Snapdragon archives with CPU, OpenCL and Hexagon support. ServLlama still builds its own bundle: its preset retains Android API 28 and runtime-selected CPU variants instead of upstream's global ARMv8.7 flags, and the build script uses static libc++ and 16 KiB Android ELF alignment.
+触发 `.github/workflows/build-llama-server-android.yml`，填写 `llama_cpp_tag`（支持 tag、branch 或 commit）。CI 构建该源码的 Web UI，在 Snapdragon 工具链镜像中应用 JNI 补丁，并编译 CPU、OpenCL、Hexagon 和 DSP skel。
 
-### GitHub Actions
+归档包含原生库、版本号、上游许可证，以及 `build-manifest.json`。该清单仅作 CI 构建记录，包含版本、源码 commit、工具链、构建时间和库文件列表及大小，不参与校验，也不复制到代码库。覆盖到仓库中的以下路径即可：
 
-`.github/workflows/build-llama-server-android.yml` is the release build. Run it manually with the desired tag; the default is `v1.2.0` with **Hexagon patch** unchecked.
+- `android/app/src/main/jniLibs/arm64-v8a/`
+- `assets/bin/llama_server_manifest.json`
 
-The job checks out that tag, optionally applies the patch, and builds in the Snapdragon image. It uploads `llama-server-<tag>-android-arm64-v8a.tar.gz`. Copy both `android/app/src/main/jniLibs/arm64-v8a/` and `assets/bin/llama_server_manifest.json` from the archive over the app tree. The bundled manifest version is `<tag>` without the patch, or `<tag>+hexagon-skip-unsupported` with it. `BUILD_INFO.json` records the source revision, image/digest, SDK paths and patch name (or `null`).
+## 本地 JNI 构建
 
-If **Hexagon patch** is selected but does not apply, the job fails. Leave it unchecked for v1.2.0 or another source version that does not match the v0.4.1 patch. Older tags may also require the toolchain documented by that tag's upstream build guide.
+准备源码并构建其 Web UI：
 
-Packaging verifies every `build_htp_skel(vNN)` target declared by the selected source, so newer releases must include v85 while older releases need not. `tool/verify_android_bundle.py` checks all `libggml-htp-*.so` as Hexagon ELF files and verifies they remain byte-identical to the JNI originals; new DSP versions are not mistaken for Android AArch64 libraries.
-
-### Local build
-
-```bash
-git clone https://github.com/ggml-org/llama.cpp.git ~/src/llama.cpp
-cd ~/src/llama.cpp
-git checkout v1.2.0
-cp /path/to/patches/llama.cpp/CMakeUserPresets.servllama.json CMakeUserPresets.json
-
-docker run --rm -u "$(id -u):$(id -g)" \
-  --platform linux/amd64 \
-  -e HOME=/tmp \
-  -e DEST_JNI=/workspace/dist/arm64-v8a \
-  --volume "$HOME/src/llama.cpp":/workspace \
-  --volume /path/to/patches/llama.cpp:/opt/servllama-patches:ro \
-  ghcr.io/snapdragon-toolchain/arm64-android:v0.8 \
-  bash /opt/servllama-patches/build_snapdragon_android.sh /workspace
+```powershell
+git clone https://github.com/ggml-org/llama.cpp.git native-cache/llama.cpp
+git -C native-cache/llama.cpp checkout v1.2.0
+python tool/build_llama_ui.py
 ```
 
-The script enables CPU variants, OpenCL, and Hexagon, builds llama-server and the HTP skels, strips Android ELF files, and copies the JNI whitelist to `DEST_JNI`.
+只重建主机库时，先准备与源码兼容的 OpenCL、Hexagon 和 DSP 库到 `jniLibs`，再在 Linux 或 WSL 中执行：
 
-### App behavior
+```bash
+export ANDROID_NDK_ROOT=/path/to/android-ndk-r27d
+export BUILD_JOBS=3
+bash /path/to/servllama/patches/llama.cpp/build_jni_host_android.sh /path/to/servllama/native-cache/llama.cpp /path/to/servllama/android/app/src/main/jniLibs/arm64-v8a /path/to/native-build
+```
 
-The Flutter app runs `libllama-server.so --list-devices` with the same `LD_LIBRARY_PATH` and `ADSP_LIBRARY_PATH` as a normal start. Settings expose CPU and Hexagon. Hexagon takes a configurable offload layer count. OpenCL is still packaged, but it is hidden because Adreno results are not reliable yet. If the saved accelerator is unavailable, startup falls back to CPU.
+全量构建使用 `build_snapdragon_android.sh`：拷贝 `CMakeUserPresets.servllama.json` 为源码目录下的 `CMakeUserPresets.json`，在 Snapdragon 工具链镜像中设置 `DEST_JNI` 后运行脚本。两种构建都会更新版本号；可通过 `LLAMA_CPP_TAG` 指定显示值，否则使用源码的精确 tag 或短 commit。
 
-When changing between source and official runtimes, start from a clean set of
-llama-owned JNI files (libggml*, libllama*, libmtmd); preserve MNN, speech and
-other app libraries. Copy the source archive JNI directory together with its
-version-only manifest. Mixed source/official runtime sets are rejected.
-Source APK verification compares runtime bytes with the supplied source-build
-JNI files; it does not claim that custom builds are official release artifacts.
+DSP skel 是 Hexagon ELF，不能用 Android NDK 的 strip 工具裁剪。厂商 OpenCL 和 FastRPC 客户端由手机系统提供。
 
-### Qwen4-35B-A3B and disk-backed embeddings
+## 验证
+
+- Flutter：`flutter analyze` 与相关 `flutter test`。
+- Android：在 `android/` 中运行 `./gradlew :app:testReleaseUnitTest`。
+- 构建脚本：`python -m unittest discover -s tool -p 'test_*.py'` 和 `python -m unittest discover -s test/tool -p '*_test.py'`。
+- JNI 原生测试：先在主机上编译应用补丁后的 llama.cpp 共享库，然后配置 `test/native/`，传入 `LLAMA_SOURCE_DIR` 和 `LLAMA_BUILD_DIR`，编译后执行 `ctest --output-on-failure`。覆盖参数、日志、运行控制、队列停止与模型加载失败后的清理。
+- APK：`python tool/verify_android_bundle.py <apk>`，检查架构、ELF 对齐、依赖和 JNI 导出接口。
+- 真机：验证 CPU / Hexagon 推理、取消、模型切换和进程退出。
+
+`.so` 产物和 `native-cache/` 不提交。`0001-hexagon-skip-unsupported-devices.patch` 仅作早期版本的历史参考，当前流程不应用。
+
+## Qwen4-35B-A3B and disk-backed embeddings
 
 Use a fresh v1.2.0 runtime with a compatible GGUF of
 [Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B). Replace any older
@@ -187,7 +178,7 @@ and verify the new diagnostics are absent.
 ## Optional official llama.cpp v1.2.0 prebuilts
 
 This opt-in route uses **unmodified official llama.cpp v1.2.0** artifacts.
-Run the preparation command explicitly to switch from the default source route. The [v1.2.0 release](https://github.com/ggml-org/llama.cpp/releases/tag/v1.2.0)
+Run the preparation command explicitly to switch to this runtime. The [v1.2.0 release](https://github.com/ggml-org/llama.cpp/releases/tag/v1.2.0)
 links its binaries through [b13368](https://github.com/ggml-org/llama.cpp/releases/tag/b13368).
 Both tags resolve to commit `7b923e60af99239b876f33c192b736623ab573cf`
 (`v1.2.0` is an annotated tag; compare its peeled commit).
@@ -281,4 +272,3 @@ APK signing and Android manifest version/minSdk should also be checked with
 `apksigner`/`aapt`. A packaging pass does not establish device execution,
 Qualcomm driver compatibility, model inference or performance. The upstream
 native files have not been rebuilt or claimed to be hardware-qualified here.
-

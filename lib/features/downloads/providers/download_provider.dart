@@ -15,6 +15,7 @@ import 'package:servllama/core/utils/gguf_file_name.dart';
 import 'package:servllama/core/services/app_l10n_service.dart';
 import 'package:servllama/core/services/foreground_task_service.dart';
 import 'package:servllama/core/services/model_name_coordinator.dart';
+import 'package:servllama/core/services/mobiinfer_model_store.dart';
 import 'package:servllama/features/downloads/models/download_task.dart';
 import 'package:servllama/features/downloads/models/download_task_view.dart';
 import 'package:servllama/features/downloads/models/model_hub.dart';
@@ -36,6 +37,7 @@ class DownloadProvider extends ChangeNotifier {
     DownloadSettingsStore? settingsStore,
     LocalModelRepository? localModelRepository,
     MnnEngine? mnnEngine,
+    MobiInferModelStore? mobiInferStore,
     AppLogger? logger,
     DownloadEnvironmentService? environmentService,
     ForegroundTaskService? foregroundTaskService,
@@ -49,6 +51,7 @@ class DownloadProvider extends ChangeNotifier {
        _settingsStore = settingsStore ?? DownloadSettingsStore(),
        _localModelRepository = localModelRepository ?? LocalModelRepository(),
        _mnnEngine = mnnEngine ?? MnnEngine.instance,
+       _mobiInferStore = mobiInferStore ?? MobiInferModelStore.instance,
        _logger = logger ?? AppLogger.instance,
        _environmentService =
            environmentService ?? const DownloadEnvironmentService(),
@@ -64,6 +67,7 @@ class DownloadProvider extends ChangeNotifier {
            UnifiedModelRepository(
              localModelRepository: localModelRepository,
              mnnEngine: mnnEngine,
+             mobiInferStore: mobiInferStore,
            );
 
   final DownloadTaskRepository _taskRepository;
@@ -71,6 +75,8 @@ class DownloadProvider extends ChangeNotifier {
   final DownloadSettingsStore _settingsStore;
   final LocalModelRepository _localModelRepository;
   final MnnEngine _mnnEngine;
+  final MobiInferModelStore _mobiInferStore;
+  Future<void>? _mobiInferTransfer;
   final AppLogger _logger;
   final DownloadEnvironmentService _environmentService;
   final ForegroundTaskService _foregroundTaskService;
@@ -269,6 +275,23 @@ class DownloadProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// One queue entry represents the whole verified HQ2 package. The store
+  /// owns its resumable files, while normal queue/foreground policies apply.
+  Future<DownloadTaskView> enqueueMobiInfer() => enqueue(
+    engine: InferenceEngine.mobiInfer,
+    source: ModelHubSource.modelScope,
+    repoId: MobiInferModelStore.repoId,
+    revision: MobiInferModelStore.revision,
+    modelName: MobiInferModelStore.displayName,
+    quantLabel: 'HQ2',
+    files: const [
+      HubRepoFile(
+        path: MobiInferModelStore.modelId,
+        sizeBytes: MobiInferModelStore.totalBytes,
+      ),
+    ],
+  );
+
   /// Queues a download. [files] is the full set of remote files for one
   /// model: all GGUF parts (plus optional mmproj) for llama.cpp, or every file
   /// of an MNN model directory.
@@ -283,7 +306,18 @@ class DownloadProvider extends ChangeNotifier {
     String? targetModelId,
   }) async {
     await load();
-    await _ensureStorageCapacity(engine, files);
+    if (engine == InferenceEngine.mobiInfer) {
+      // The store checks remaining disk space after inspecting partial files.
+      if (source != ModelHubSource.modelScope ||
+          repoId != MobiInferModelStore.repoId ||
+          files.length != 1 ||
+          files.single.path != MobiInferModelStore.modelId ||
+          targetModelId != null) {
+        throw const DownloadException(DownloadErrorKind.integrity);
+      }
+    } else {
+      await _ensureStorageCapacity(engine, files);
+    }
     return _mutateQueue(() async {
       if (_hasEquivalentTask(
         engine: engine,
@@ -395,6 +429,22 @@ class DownloadProvider extends ChangeNotifier {
       return;
     }
     _cancelTokens[taskId]?.cancel('cancelled');
+    if (record.engineValue == InferenceEngine.mobiInfer.storageValue) {
+      // The package folder is shared across retries. Do not remove the
+      // queue entry until the previous writer has released its file.
+      record.statusValue = DownloadStatus.downloaded.name;
+      notifyListeners();
+      try {
+        await _mobiInferTransfer?.catchError((_) {});
+        await _mobiInferStore.discardPartial();
+      } catch (_) {
+        record.statusValue = DownloadStatus.failed.name;
+        record.errorDetail = DownloadErrorKind.diskFull.name;
+        await _taskRepository.save(record);
+        notifyListeners();
+        return;
+      }
+    }
     _tasks.remove(taskId);
     _throughput.remove(taskId);
     _samples.remove(taskId);
@@ -424,6 +474,7 @@ class DownloadProvider extends ChangeNotifier {
         !DownloadStatus.fromName(record.statusValue).isResumable) {
       return;
     }
+    if (record.engineValue == InferenceEngine.mobiInfer.storageValue) return;
     record.sourceValue = source.storageValue;
     record.revision = source == ModelHubSource.modelScope
         ? ModelScopeHubClient.defaultRevision
@@ -492,6 +543,10 @@ class DownloadProvider extends ChangeNotifier {
 
     try {
       await _taskRepository.save(record);
+      if (record.engineValue == InferenceEngine.mobiInfer.storageValue) {
+        await _runMobiInfer(record, cancelToken);
+        return;
+      }
       final source = ModelHubSource.fromStorageValue(record.sourceValue);
       final client = await _clientFor(source);
       final headers = client.authHeaders(_settings.tokenFor(source));
@@ -563,6 +618,67 @@ class DownloadProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> _runMobiInfer(
+    DownloadTaskRecord record,
+    CancelToken token,
+  ) async {
+    _ensureCurrentRun(record, token);
+    if (record.repoId != MobiInferModelStore.repoId ||
+        record.files.length != 1 ||
+        record.files.single.remotePath != MobiInferModelStore.modelId) {
+      throw const DownloadException(DownloadErrorKind.integrity);
+    }
+    final file = record.files.single;
+    // A task can be restored just after an atomic package installation.
+    if (await _mobiInferStore.installedDirectory() == null) {
+      _ensureCurrentRun(record, token);
+      unawaited(
+        token.whenCancel.then((_) {
+          if (identical(_cancelTokens[record.id], token)) {
+            _mobiInferStore.cancel();
+          }
+        }),
+      );
+      try {
+        _mobiInferTransfer = _mobiInferStore.download(
+          name: record.modelName,
+          onProgress: (received, total) {
+            if (token.isCancelled || !_ownsRun(record, token)) return;
+            final delta = received - file.receivedBytes;
+            file.totalBytes = total;
+            file.receivedBytes = received;
+            _reportProgress(record.id, delta);
+          },
+        );
+        await _mobiInferTransfer;
+      } on MobiInferDownloadException catch (error) {
+        _ensureCurrentRun(record, token);
+        if (error.code == MobiInferDownloadError.wifiOnly) {
+          record.statusValue = DownloadStatus.paused.name;
+          record.pausedByNetwork = true;
+          await _taskRepository.save(record);
+          return;
+        }
+        throw DownloadException(switch (error.code) {
+          MobiInferDownloadError.insufficientSpace ||
+          MobiInferDownloadError.storage => DownloadErrorKind.diskFull,
+          MobiInferDownloadError.checksum => DownloadErrorKind.integrity,
+          MobiInferDownloadError.busy => DownloadErrorKind.alreadyQueued,
+          _ => DownloadErrorKind.network,
+        });
+      } finally {
+        _mobiInferTransfer = null;
+      }
+    }
+    _ensureCurrentRun(record, token);
+    await _unifiedModelRepository.registerInstalledMobiInfer();
+    _ensureCurrentRun(record, token);
+    file.completed = true;
+    file.receivedBytes = file.totalBytes;
+    record.statusValue = DownloadStatus.downloaded.name;
+    await _finishDownload(record);
+  }
+
   /// Moves the staged bytes into whichever store owns this engine's format.
   Future<void> _commit(DownloadTaskRecord record, Directory staging) async {
     final isMmprojReplacement =
@@ -622,6 +738,8 @@ class DownloadProvider extends ChangeNotifier {
             mmprojRemotePath: mmprojRemotePath,
           );
         }
+      case InferenceEngine.mobiInfer:
+        throw StateError('The HQ2 store installs the verified package');
       case InferenceEngine.mnn:
         await _ensureMnnDisplayMetadata(record, staging);
         // The plugin re-validates and takes ownership of the directory.
@@ -672,6 +790,10 @@ class DownloadProvider extends ChangeNotifier {
         }
     }
 
+    await _finishDownload(record);
+  }
+
+  Future<void> _finishDownload(DownloadTaskRecord record) async {
     try {
       await _taskRepository.deleteStagingDirectory(record.stagingDirPath);
     } catch (error, stackTrace) {
@@ -717,7 +839,7 @@ class DownloadProvider extends ChangeNotifier {
 
   String _completedNotice(DownloadTaskRecord record) {
     final engine = InferenceEngine.fromStorageValue(record.engineValue);
-    if (engine == InferenceEngine.mnn) {
+    if (engine.usesDirectoryModels) {
       return record.modelName;
     }
     final isMmprojReplacement =
@@ -1160,6 +1282,7 @@ class DownloadProvider extends ChangeNotifier {
     for (final token in _cancelTokens.values) {
       token.cancel('disposed');
     }
+    if (_mobiInferTransfer != null) _mobiInferStore.cancel();
     _cancelTokens.clear();
     if (_downloadForegroundActive) {
       unawaited(

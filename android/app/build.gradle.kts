@@ -69,17 +69,36 @@ android {
         targetSdk = 35
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        if (llamaSourceRuntime) {
+            externalNativeBuild {
+                cmake {
+                    arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+                }
+            }
+        }
+    }
+
+    // The JNI server ABI is provided only by the Snapdragon source bundle.
+    // Patched CPU and official CLI runtimes run as child processes.
+    if (llamaSourceRuntime) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = "3.22.1"
+            }
+        }
     }
 
     packaging {
         jniLibs {
-            // llama-server is executed as a child process, so the libraries
-            // must exist as real files in nativeLibraryDir.
+            // CPU executes llama-server; FastRPC reads extracted DSP skels.
+            // Both need real files in nativeLibraryDir.
             useLegacyPackaging = true
             // Preserve source-runtime output and optional pinned official bytes unchanged.
             // This also prevents the NDK from stripping Hexagon DSP ELFs.
             keepDebugSymbols += setOf(
                 "**/libggml*.so", "**/libllama*.so", "**/libmtmd.so",
+                "**/libmobi*.so", "**/libomni.so",
             )
         }
         resources {
@@ -127,6 +146,10 @@ flutter {
     source = "../.."
 }
 
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
+
 val verifySpeechNative by tasks.registering {
     val manifest = rootProject.file("../native/speech/android-arm64-v8a.json")
     val library = file("src/main/jniLibs/arm64-v8a/libservllama_crispasr.so")
@@ -158,6 +181,8 @@ val verifyLlamaNative by tasks.registering {
     val directory = file("src/main/jniLibs/arm64-v8a")
     val preloadPatch = rootProject.file("../patches/llama.cpp/0002-partial-preload.patch")
     if (llamaPatchedCpu) inputs.file(preloadPatch)
+    val mobiManifest = rootProject.file("../native/mobiinfer/android-arm64-v8a.json")
+    inputs.file(mobiManifest)
     inputs.file(llamaRuntimeManifest)
     inputs.dir(directory)
     doLast {
@@ -169,7 +194,30 @@ val verifyLlamaNative by tasks.registering {
         )
         val nativeNames = directory.listFiles()?.filter { it.isFile }?.map { it.name }?.toSet()
             ?: emptySet()
-        val runtimeNames = nativeNames.filter {
+        val mobiNames = mutableSetOf<String>()
+        if (nativeNames.any { it.startsWith("libmobi") || it == "libomni.so" }) {
+            check(llamaPatchedCpu) { "MobiInfer requires the separate llama.cpp CPU runtime" }
+            val mobi = JsonSlurper().parse(mobiManifest) as Map<*, *>
+            for (entry in mobi["libraries"] as List<*>) {
+                val record = entry as Map<*, *>
+                val name = record["name"] as String
+                val file = directory.resolve(name)
+                val sha = MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { stream ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val n = stream.read(buffer)
+                        if (n < 0) break
+                        sha.update(buffer, 0, n)
+                    }
+                }
+                check(sha.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) } == record["sha256"]) {
+                    "$name differs from the pinned MobiInfer runtime"
+                }
+                mobiNames.add(name)
+            }
+        }
+        val runtimeNames = (nativeNames - mobiNames).filter {
             it.matches(Regex("lib(?:ggml(?:[-.][A-Za-z0-9_.-]+)?|llama(?:-[A-Za-z0-9_.-]+)?|mtmd)\\.so"))
         }.toSet()
         if (llamaSourceRuntime) {

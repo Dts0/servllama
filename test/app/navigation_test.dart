@@ -113,6 +113,7 @@ void main() {
       kvStorage: KvStorage(),
       llamaCppAdapter: StubEngineAdapter(engine: InferenceEngine.llamaCpp),
       mnnAdapter: StubEngineAdapter(),
+      mobiInferAdapter: StubEngineAdapter(engine: InferenceEngine.mobiInfer),
     );
     final sessions = ChatSessionRepository(
       database: speech.db,
@@ -252,6 +253,10 @@ void main() {
           findsOneWidget,
         );
         expect(
+          find.byKey(const Key('chat_engine_start_option_mobiinfer')),
+          findsOneWidget,
+        );
+        expect(
           find.byKey(const Key('chat_engine_start_option_llama_cpp')),
           findsOneWidget,
         );
@@ -272,7 +277,10 @@ void main() {
         expect(runtime.isRunning, isTrue, reason: '${runtime.lastError}');
         expect(runtime.activeEngine, engine);
         expect(runtime.activeModelId, 'local-default');
-        expect(runtime.host, '0.0.0.0');
+        expect(
+          runtime.host,
+          engine == InferenceEngine.mobiInfer ? '127.0.0.1' : '0.0.0.0',
+        );
         expect(runtime.port, 9091);
         expect(runtime.apiKey, 'configured-key');
         expect(chat.currentTarget?.toJson(), target.toJson());

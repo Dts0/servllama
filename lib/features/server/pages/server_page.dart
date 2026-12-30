@@ -17,6 +17,7 @@ import 'package:servllama/features/server/pages/server_config_page.dart';
 import 'package:servllama/features/logs/pages/app_logs_page.dart';
 import 'package:servllama/features/server/widgets/engine_selector.dart';
 import 'package:servllama/features/server/widgets/runtime_hero_card.dart';
+import 'package:servllama/features/server/widgets/mobiinfer_download_card.dart';
 import 'package:servllama/l10n/l10n.dart';
 import 'package:servllama/shared/l10n/runtime_labels.dart';
 import 'package:servllama/shared/theme/app_visual_theme.dart';
@@ -24,7 +25,7 @@ import 'package:servllama/shared/widgets/ai_identity_icon.dart';
 import 'package:servllama/shared/widgets/engine_badge.dart';
 
 /// Runtime control center: pick an engine, pick a model, start or stop. The
-/// two engines' native startup details are absorbed by [EngineRuntimeProvider];
+/// engines' native startup details are absorbed by [EngineRuntimeProvider];
 /// this page reports whichever phase is current in the service status pill.
 class ServerPage extends StatefulWidget {
   const ServerPage({super.key});
@@ -96,6 +97,12 @@ class _ServerPageState extends State<ServerPage> {
               onChanged: runtime.switchEngine,
             ),
             const SizedBox(height: 18),
+            if (state.engine == InferenceEngine.mobiInfer &&
+                !library.isLoading &&
+                library.countFor(InferenceEngine.mobiInfer) == 0) ...[
+              const MobiInferDownloadCard(),
+              const SizedBox(height: 18),
+            ],
             RuntimeHeroCard(
               state: state,
               displayUrl: runtime.displayUrl,

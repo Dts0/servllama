@@ -75,6 +75,8 @@ enum HubModelFormat {
         return HubModelFormat.gguf;
       case InferenceEngine.mnn:
         return HubModelFormat.mnn;
+      case InferenceEngine.mobiInfer:
+        throw UnsupportedError('MobiInfer uses a pinned NPU package');
     }
   }
 }

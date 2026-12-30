@@ -74,6 +74,7 @@ Future<void> _initializeBusiness(
     final models = UnifiedModelRepository(database: await AppDatabase.shared());
     await models.registerLegacyMnnInventory();
     await models.cleanupLegacyMissingModels();
+    await models.registerLegacyMobiInferInventory();
     await SearchRepository(await AppDatabase.shared()).initialize();
     await GenerationRunRepository(await AppDatabase.shared()).recover();
     await AgentToolService.create();

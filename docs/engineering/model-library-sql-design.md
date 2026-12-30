@@ -48,3 +48,7 @@
 3. **旧软删除清理**（`cleanupLegacyMissingModels`，标记 `legacyMissingLlmAssetsRemoved`）：物理删除早期遗留的 `kind='llm' AND state='missing'` 记录并清理其助手引用，不碰磁盘文件和历史记录。
 
 先登记旧 MNN 再清理旧 `missing` 记录，避免清理后残留目录又被当成新模型重新登记。任一步失败都不写完成标记，通过启动重试入口续跑未完成步骤。
+
+## MobiInfer 专用模型
+
+下载任务在 HQ2 文件全部校验通过后调用 `registerInstalledMobiInfer`，在同一张 `model_assets` 表登记模型包。启动时只为早期版本执行一次目录检查，按引擎与路径沿用已有资产 ID。之后列表刷新只查询 SQL。改名更新显示名和私有别名，保留推理用的包 ID。删除先由专用存储校验路径并删除自有文件，再清理登记和助手引用。

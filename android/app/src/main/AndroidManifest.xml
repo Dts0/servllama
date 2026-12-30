@@ -32,6 +32,8 @@
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <uses-native-library android:name="libGLES_mali.so" android:required="false" />
         <uses-native-library android:name="libOpenCL-pixel.so" android:required="false" />
+        <service android:name=".MobiInferService" android:process=":mobiinfer"
+            android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

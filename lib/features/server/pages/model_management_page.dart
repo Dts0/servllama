@@ -145,7 +145,7 @@ class _ModelManagementViewState extends State<_ModelManagementView>
     );
   }
 
-  void _showMnnModelSettings(BuildContext context, LibraryModel model) {
+  void _showDirectoryModelSettings(BuildContext context, LibraryModel model) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -153,7 +153,7 @@ class _ModelManagementViewState extends State<_ModelManagementView>
       builder: (_) {
         return ChangeNotifierProvider<ModelManagementProvider>.value(
           value: context.read<ModelManagementProvider>(),
-          child: _MnnModelSettingsSheet(model: model),
+          child: _DirectoryModelSettingsSheet(model: model),
         );
       },
     );
@@ -447,9 +447,9 @@ class _ModelManagementViewState extends State<_ModelManagementView>
                                               context,
                                               descriptor,
                                             );
-                                          } else if (model.engine ==
-                                              InferenceEngine.mnn) {
-                                            _showMnnModelSettings(
+                                          } else if (model.engine
+                                              .usesDirectoryModels) {
+                                            _showDirectoryModelSettings(
                                               context,
                                               model,
                                             );
@@ -495,6 +495,8 @@ class _ModelManagementViewState extends State<_ModelManagementView>
               return model.engine == InferenceEngine.llamaCpp;
             case _LibraryFilter.mnn:
               return model.engine == InferenceEngine.mnn;
+            case _LibraryFilter.mobiInfer:
+              return model.engine == InferenceEngine.mobiInfer;
             case _LibraryFilter.vision:
               return model.supportsVision;
             case _LibraryFilter.tools:
@@ -512,6 +514,8 @@ class _ModelManagementViewState extends State<_ModelManagementView>
         return engine == InferenceEngine.llamaCpp;
       case _LibraryFilter.mnn:
         return engine == InferenceEngine.mnn;
+      case _LibraryFilter.mobiInfer:
+        return engine == InferenceEngine.mobiInfer;
       case _LibraryFilter.vision:
       case _LibraryFilter.tools:
         return false;
@@ -542,7 +546,7 @@ class _ModelManagementViewState extends State<_ModelManagementView>
       : ModelHubSource.huggingFace;
 }
 
-enum _LibraryFilter { all, llamaCpp, mnn, vision, tools }
+enum _LibraryFilter { all, llamaCpp, mnn, mobiInfer, vision, tools }
 
 enum _AddModelChoice { ggufFile, mnnDirectory, externalGguf, externalMnn }
 
@@ -744,6 +748,14 @@ class _EngineFilterBar extends StatelessWidget {
                 '${counts[InferenceEngine.mnn] ?? 0}',
             isSelected: selected == _LibraryFilter.mnn,
             onTap: () => onChanged(_LibraryFilter.mnn),
+          ),
+          const SizedBox(width: 8),
+          _FilterChip(
+            label:
+                '${InferenceEngine.mobiInfer.displayName} · '
+                '${counts[InferenceEngine.mobiInfer] ?? 0}',
+            isSelected: selected == _LibraryFilter.mobiInfer,
+            onTap: () => onChanged(_LibraryFilter.mobiInfer),
           ),
           const SizedBox(width: 8),
           _FilterChip(
@@ -1037,16 +1049,18 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-class _MnnModelSettingsSheet extends StatefulWidget {
-  const _MnnModelSettingsSheet({required this.model});
+class _DirectoryModelSettingsSheet extends StatefulWidget {
+  const _DirectoryModelSettingsSheet({required this.model});
 
   final LibraryModel model;
 
   @override
-  State<_MnnModelSettingsSheet> createState() => _MnnModelSettingsSheetState();
+  State<_DirectoryModelSettingsSheet> createState() =>
+      _DirectoryModelSettingsSheetState();
 }
 
-class _MnnModelSettingsSheetState extends State<_MnnModelSettingsSheet> {
+class _DirectoryModelSettingsSheetState
+    extends State<_DirectoryModelSettingsSheet> {
   late final TextEditingController _nameController;
   late String _currentLibraryId;
   late String _lastSyncedName;

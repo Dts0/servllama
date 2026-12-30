@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 
 void registerNativeLicenses() {
   LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'MobiInfer-Android v0.5.15 and native dependencies',
+    ], await rootBundle.loadString('assets/licenses/mobiinfer.txt'));
     yield LicenseEntryWithLineBreaks([
       'Lobe Icons (AI brand SVGs)',
     ], await rootBundle.loadString('assets/licenses/lobe-icons.txt'));

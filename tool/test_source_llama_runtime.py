@@ -19,6 +19,22 @@ import verify_android_bundle as bundle
 import test_prepare_llama_runtime as fixtures
 
 
+def jni_elf(symbols):
+    """Minimal ELF64 section table with a string table and defined global exports."""
+    data = bytearray(fixtures.elf())
+    struct.pack_into("<Q", data, 40, len(data))
+    struct.pack_into("<HH", data, 58, 64, 3)
+    strings, exports = bytearray(1), bytearray(24)
+    for symbol in sorted(symbols):
+        exports.extend(struct.pack("<IBBHQQ", len(strings), 0x12, 0, 1, 0, 0))
+        strings.extend(symbol.encode() + bytes(1))
+    start = len(data) + 3 * 64
+    data.extend(bytes(64))
+    data.extend(struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, start, len(strings), 0, 0, 1, 0))
+    data.extend(struct.pack("<IIQQQQIIQQ", 0, 11, 0, 0, start + len(strings), len(exports), 1, 0, 1, 24))
+    return bytes(data + strings + exports)
+
+
 class SourceRuntimeTest(unittest.TestCase):
     def setUp(self):
         self.fixture = fixtures.RuntimeTest()
@@ -37,6 +53,8 @@ class SourceRuntimeTest(unittest.TestCase):
         for name in self.names:
             dsp = name.startswith("libggml-htp-")
             data = fixtures.elf(164 if dsp else 183, 4096 if dsp else 16384) + b"source-fixture"
+            if name == "libllama-server-impl.so":
+                data = jni_elf(bundle.JNI_SERVER_EXPORTS)
             relative = "bin/llama-server" if name == "libllama-server.so" else "lib/" + name
             (self.prefix / relative).write_bytes(data)
         self.packager = Path(__file__).resolve().parents[1] / "patches/llama.cpp/package_jni_libs.py"
@@ -63,6 +81,9 @@ class SourceRuntimeTest(unittest.TestCase):
                 if name == mutate:
                     data += b"modified"
                 dest.writestr("lib/arm64-v8a/" + name, data)
+            if set(self.manifest) == {"version"} and bundle.JNI_BRIDGE not in missing:
+                exports = set() if mutate == bundle.JNI_BRIDGE else bundle.JNI_EXPORTS
+                dest.writestr("lib/arm64-v8a/" + bundle.JNI_BRIDGE, jni_elf(exports))
             if extra:
                 dest.writestr("lib/arm64-v8a/" + extra, fixtures.elf())
             dest.writestr(asset, json.dumps(self.manifest))
@@ -143,6 +164,19 @@ class SourceRuntimeTest(unittest.TestCase):
             self.manifest["version"] = version
             with self.subTest(version=version), self.assertRaisesRegex(ValueError, "patched CPU runtime provenance"):
                 self.make_source_apk()
+
+    def test_source_audit_requires_bridge_and_server_exports(self):
+        self.assertFalse(self.make_source_apk(missing={bundle.JNI_BRIDGE})["passed"])
+        result = self.make_source_apk(mutate=bundle.JNI_BRIDGE)
+        self.assertTrue(any("missing exports" in error for error in result["errors"]))
+        (self.jni / "libllama-server-impl.so").write_bytes(jni_elf(set()))
+        result = self.make_source_apk()
+        self.assertTrue(any("servllama_server_probe" in error for error in result["errors"]))
+
+    def test_patched_cpu_rejects_mixed_jni_bridge(self):
+        self.use_patched_cpu()
+        result = self.make_source_apk(extra=bundle.JNI_BRIDGE)
+        self.assertTrue(any("Unexpected JNI bridge" in error for error in result["errors"]))
 
     def test_source_audit_rejects_missing_opencl(self):
         report = self.make_source_apk(missing={"libggml-opencl.so"})

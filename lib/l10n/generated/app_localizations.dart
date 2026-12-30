@@ -950,6 +950,48 @@ abstract class AppLocalizations {
   /// **'Failed to save: {error}'**
   String serverConfigStatusSaveFailed(String error);
 
+  /// No description provided for @mobiInferNpu.
+  ///
+  /// In en, this message translates to:
+  /// **'Hexagon NPU · Text only'**
+  String get mobiInferNpu;
+
+  /// No description provided for @mobiInferPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this dedicated ModelScope package with the Snapdragon 8 Elite Gen 5 (SM8850). Allow 25 GB of free storage. Your existing GGUF files stay in llama.cpp.'**
+  String get mobiInferPackage;
+
+  /// No description provided for @mobiInferUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This build requires Snapdragon 8 Elite Gen 5 (SM8850) on Android 12 or newer. The device check did not find a supported chip.'**
+  String get mobiInferUnsupported;
+
+  /// No description provided for @mobiInferDownload.
+  ///
+  /// In en, this message translates to:
+  /// **'Download HQ2 · 23.79 GB'**
+  String get mobiInferDownload;
+
+  /// No description provided for @mobiInferDownloadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not queue the model download. Check storage and try again.'**
+  String get mobiInferDownloadFailed;
+
+  /// No description provided for @mobiInferLoopback.
+  ///
+  /// In en, this message translates to:
+  /// **'This engine serves text requests on this device only (127.0.0.1). The port and API key are shared with the other engines.'**
+  String get mobiInferLoopback;
+
+  /// No description provided for @mobiInferContext.
+  ///
+  /// In en, this message translates to:
+  /// **'Start with 4096 tokens. MobiInfer uses up to 8192 tokens even if the shared context setting is higher. Changing this setting also updates llama.cpp.'**
+  String get mobiInferContext;
+
   /// No description provided for @serverConfigSectionNetwork.
   ///
   /// In en, this message translates to:

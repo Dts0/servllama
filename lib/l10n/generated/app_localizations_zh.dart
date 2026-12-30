@@ -451,6 +451,30 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get mobiInferNpu => 'Hexagon NPU · 仅文本';
+
+  @override
+  String get mobiInferPackage =>
+      '使用魔搭提供的骁龙 8 至尊版 Gen 5（SM8850）专用模型包。请预留 25 GB 存储空间。原有的 GGUF 文件仍由 llama.cpp 使用。';
+
+  @override
+  String get mobiInferUnsupported =>
+      '此版本需要骁龙 8 至尊版 Gen 5（SM8850）和 Android 12 或更高版本。当前未检测到兼容芯片。';
+
+  @override
+  String get mobiInferDownload => '下载 HQ2 · 23.79 GB';
+
+  @override
+  String get mobiInferDownloadFailed => '无法添加模型下载任务，请检查存储空间后重试。';
+
+  @override
+  String get mobiInferLoopback => '此引擎仅在本机（127.0.0.1）提供文本服务。端口和 API 密钥与其他引擎共用。';
+
+  @override
+  String get mobiInferContext =>
+      '建议从 4096 个 token 开始。MobiInfer 最多使用 8192 个 token。调整此设置也会更改 llama.cpp 的上下文长度。';
+
+  @override
   String get serverConfigSectionNetwork => '网络与访问';
 
   @override

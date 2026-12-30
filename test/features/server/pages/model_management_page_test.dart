@@ -112,7 +112,7 @@ void main() {
         ),
       );
       expect(icon.model, 'Qwen');
-      final prefix = engine == InferenceEngine.mnn
+      final prefix = engine.usesDirectoryModels
           ? 'mnn_model_settings'
           : 'model_settings';
       await tester.enterText(

@@ -1,6 +1,7 @@
 """Audit a built ServLlama APK, without installing it or loading native code.
 
-Checks ABI, ELF LOAD alignment, the pinned speech hash and source-built or optional official llama.cpp,
+Checks ABI, ELF LOAD alignment, JNI bridge/server exports where applicable,
+the pinned speech hash, source-built or optional official llama.cpp,
 runtime dependencies, the embedded manifest/license and unchanged Hexagon DSP
 kernels. Android manifest version, signing and device execution remain separate.
 """
@@ -15,6 +16,7 @@ import sys
 import zipfile
 
 import build_llama_cpu as cpu
+import prepare_mobiinfer as mobi
 from prepare_llama_runtime import (
     ANDROID_SYSTEM, BUILD, COMMIT, DSP_NAMES, VARIANTS, VERSION,
     elf_metadata, runtime_library,
@@ -31,6 +33,20 @@ REQUIRED = {
     "libonnxruntime.so",
     "libservllama_crispasr.so",
     "libsqlite3.so",
+}
+
+
+JNI_BRIDGE = "libservllama_llama_jni.so"
+JNI_SERVER_EXPORTS = {f"servllama_server_{method}" for method in
+                    ("abi", "current_run", "prepare", "abandon", "stop", "run", "probe")}
+JNI_EXPORTS = {f"Java_com_arkanefans_servllama_LlamaNativeRuntime_native{method}" for method in
+               ("Initialize", "CurrentRun", "Prepare", "Abandon", "Stop", "Run", "Probe")}
+# Android public libraries plus the two optional clients declared by the app.
+SYSTEM_LIBRARIES = {
+    "libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so",
+    "libjnigraphics.so", "libEGL.so", "libGLESv2.so", "libGLESv3.so",
+    "libvulkan.so", "libOpenSLES.so", "libaaudio.so", "libmediandk.so",
+    "libOpenCL.so", "libcdsprpc.so", "libnativewindow.so",
 }
 
 
@@ -139,7 +155,49 @@ def elf_loads(data):
     return machine, loads
 
 
-def audit(apk, manifest_path, jni_directory, llama_manifest_path=None):
+def elf_dynamic(data):
+    """Read dynamic names without loading code or requiring a host readelf."""
+    if data[4] == 2:
+        table = struct.unpack_from("<Q", data, 40)[0]
+        stride, count = struct.unpack_from("<HH", data, 58)
+        section_format, dynamic_format, symbol_format = "<IIQQQQIIQQ", "<qQ", "<IBBHQQ"
+        binding_index, defined_index = 1, 3
+    else:
+        table = struct.unpack_from("<I", data, 32)[0]
+        stride, count = struct.unpack_from("<HH", data, 46)
+        section_format, dynamic_format, symbol_format = "<IIIIIIIIII", "<iI", "<IIIBBH"
+        binding_index, defined_index = 3, 5
+    if stride < struct.calcsize(section_format) or count == 0:
+        raise ValueError("Missing ELF section headers")
+    sections = [struct.unpack_from(section_format, data, table + index * stride)
+                for index in range(count)]
+    needed, exports = [], set()
+    for section in sections:
+        if section[1] not in (6, 11):
+            continue
+        strings = sections[section[6]]
+        string_data = data[strings[4]:strings[4] + strings[5]]
+
+        def name_at(offset):
+            end = string_data.find(b"\0", offset)
+            if offset >= len(string_data) or end < 0:
+                raise ValueError("Invalid ELF dynamic string")
+            return string_data[offset:end].decode("utf-8")
+
+        entry_format = dynamic_format if section[1] == 6 else symbol_format
+        size = section[9] or struct.calcsize(entry_format)
+        if size < struct.calcsize(entry_format):
+            raise ValueError("Invalid ELF dynamic entry size")
+        for offset in range(section[4], section[4] + section[5], size):
+            entry = struct.unpack_from(entry_format, data, offset)
+            if section[1] == 6 and entry[0] == 1:
+                needed.append(name_at(entry[1]))
+            elif section[1] == 11 and entry[defined_index] != 0 and entry[binding_index] >> 4 in (1, 2):
+                exports.add(name_at(entry[0]))
+    return needed, exports
+
+
+def audit(apk, manifest_path, jni_directory, llama_manifest_path=None, require_mobiinfer=False):
     manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
     pinned = manifest["library"]
     llama_manifest_path = llama_manifest_path or ROOT / "assets/bin/llama_server_manifest.json"
@@ -183,10 +241,27 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None):
         if len(names) != len(set(names)):
             errors.append("Duplicate native ZIP entries")
         packaged_names = {name.split("/")[-1] for name in names}
-        missing = (REQUIRED | spec["required"]) - packaged_names
+        has_mobi = bool(packaged_names & (mobi.RECORDS.keys() - DSP_NAMES))
+        mobi_names = set()
+        if has_mobi or require_mobiinfer:
+            if distribution != "source-cpu":
+                errors.append("MobiInfer must be paired with the patched CPU server")
+            mobi_names = set(mobi.RECORDS)
+            try:
+                notice = archive.read("assets/flutter_assets/" + mobi.NOTICE)
+                if hashlib.sha256(notice).hexdigest() != mobi.SPEC["noticeSha256"]:
+                    errors.append("Changed MobiInfer license notice")
+            except KeyError:
+                errors.append("Missing MobiInfer license notice")
+        missing = (REQUIRED | spec["required"] | mobi_names) - packaged_names
+        if distribution == "source":
+            if JNI_BRIDGE not in packaged_names:
+                missing.add(JNI_BRIDGE)
+        elif JNI_BRIDGE in packaged_names:
+            errors.append("Unexpected JNI bridge with a CLI-only server")
         if missing:
             errors.append(f"Missing libraries: {sorted(missing)}")
-        extra_runtime = {name for name in packaged_names if runtime_library(name)} - spec["required"]
+        extra_runtime = {name for name in packaged_names if runtime_library(name)} - spec["required"] - mobi_names
         if extra_runtime:
             errors.append(f"Unexpected/mixed llama.cpp libraries: {sorted(extra_runtime)}")
         for entry in entries:
@@ -213,25 +288,36 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None):
                            (load["address"] - load["offset"]) % 16384
                            for load in loads):
                         errors.append(f"{name}: LOAD segments are not 16 KiB aligned")
+                    if distribution == "source" and name in (JNI_BRIDGE, "libllama-server-impl.so"):
+                        _, exports = elf_dynamic(data)
+                        required_exports = JNI_EXPORTS if name == JNI_BRIDGE else JNI_SERVER_EXPORTS
+                        record["checked_exports"] = sorted(required_exports & exports)
+                        if required_exports - exports:
+                            errors.append(f"{name}: missing exports {sorted(required_exports - exports)}")
+                    # The pinned MobiInfer loader resolves dependencies by original
+                    # SONAME in its own process. validate_library checks that order.
+                    if name not in mobi_names and not runtime_library(name):
+                        needed = elf_metadata(data)["needed"]
+                        record["needed"] = needed
+                        plugin = name in {"libMNN.so", "libmnn_engine_jni.so"}
+                        allowed = ANDROID_SYSTEM | {"libz.so"} if plugin else SYSTEM_LIBRARIES
+                        unresolved = set(needed) - (packaged_names - mobi_names) - allowed
+                        if unresolved:
+                            label = "MNN" if plugin else "native"
+                            errors.append(f"{name}: unresolved {label} dependencies: {sorted(unresolved)}")
                 if name == pinned["name"] and (
                         digest != pinned["sha256"] or len(data) != pinned["bytes"]):
                     errors.append(f"{name}: differs from pinned build manifest")
-                if name in {"libMNN.so", "libmnn_engine_jni.so"}:
-                    # Hosted plugin natives retain generic ELF/dependency checks;
-                    # this does not assert custom-build or official provenance.
-                    dynamic = elf_metadata(data)
-                    record["needed"] = dynamic["needed"]
-                    unresolved = set(dynamic["needed"]) - (
-                        packaged_names | ANDROID_SYSTEM | {"libz.so"})
-                    if unresolved:
-                        errors.append(f"{name}: unresolved MNN dependencies: {sorted(unresolved)}")
                 if distribution == "source-cpu" and name in llama_records:
                     expected = llama_records[name]
                     if len(data) != expected["bytes"] or digest != expected["sha256"]:
                         errors.append(f"{name}: differs from patched CPU runtime manifest")
                     if name in cpu.MARKERS and cpu.MARKERS[name] not in data:
                         errors.append(f"{name}: missing hot-expert debug support")
-                if distribution != "official" and runtime_library(name):
+                if name in mobi_names:
+                    mobi.validate_library(name, data)
+                    record["mobiinfer"] = mobi.SPEC["version"]
+                elif distribution != "official" and runtime_library(name):
                     original = jni_directory / name
                     matches = original.is_file() and not original.is_symlink() and (
                         sha256_file(original) == digest)
@@ -282,12 +368,21 @@ def main():
                         default=ROOT / "android/app/src/main/jniLibs/arm64-v8a")
     parser.add_argument("--llama-manifest", type=Path,
                         default=ROOT / "assets/bin/llama_server_manifest.json")
+    parser.add_argument("--require-mobiinfer", action="store_true")
+    parser.add_argument("--output", type=Path, help="Save the full audit JSON and print a compact result")
     args = parser.parse_args()
     try:
-        report = audit(args.apk, args.manifest, args.jni_dir, args.llama_manifest)
+        report = audit(args.apk, args.manifest, args.jni_dir, args.llama_manifest, args.require_mobiinfer)
+        if args.output:
+            args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
         parser.exit(2, f"Cannot audit APK: {error}\n")
-    print(json.dumps(report, indent=2))
+    if args.output:
+        summary = {key: report[key] for key in ("apk", "bytes", "abis", "errors", "passed")}
+        summary.update(library_count=len(report["libraries"]), output=str(args.output))
+        print(json.dumps(summary, indent=2))
+    else:
+        print(json.dumps(report, indent=2))
     return 0 if report["passed"] else 1
 
 

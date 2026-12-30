@@ -10,13 +10,14 @@ import 'package:servllama/core/models/inference_engine.dart';
 import 'package:servllama/core/services/engines/inference_engine_adapter.dart';
 import 'package:servllama/core/services/engines/llama_cpp_engine_adapter.dart';
 import 'package:servllama/core/services/engines/mnn_engine_adapter.dart';
+import 'package:servllama/core/services/engines/mobiinfer_engine_adapter.dart';
 import 'package:servllama/core/services/server_launch_settings_loader.dart';
 import 'package:servllama/core/storage/engine_prefs_keys.dart';
 import 'package:servllama/core/storage/kv_storage.dart';
 import 'package:servllama/core/storage/server_prefs_keys.dart';
 import 'package:servllama/core/utils/network_utils.dart';
 
-/// Single owner of "which engine is running, with which model". Both engines
+/// Single owner of "which engine is running, with which model". All engines
 /// bind the same configured port, so the base URL external clients use never
 /// changes when the active engine does.
 ///
@@ -26,6 +27,7 @@ class EngineRuntimeProvider extends ChangeNotifier {
   EngineRuntimeProvider({
     InferenceEngineAdapter? llamaCppAdapter,
     InferenceEngineAdapter? mnnAdapter,
+    InferenceEngineAdapter? mobiInferAdapter,
     ServerLaunchSettingsLoader? settingsLoader,
     KvStorage? kvStorage,
     AppLogger? logger,
@@ -42,6 +44,9 @@ class EngineRuntimeProvider extends ChangeNotifier {
           LlamaCppEngineAdapter(settingsLoader: _settingsLoader),
       InferenceEngine.mnn:
           mnnAdapter ?? MnnEngineAdapter(settingsLoader: _settingsLoader),
+      InferenceEngine.mobiInfer:
+          mobiInferAdapter ??
+          MobiInferEngineAdapter(settingsLoader: _settingsLoader),
     };
     for (final adapter in _adapters.values) {
       _runningSubscriptions.add(
@@ -121,18 +126,21 @@ class EngineRuntimeProvider extends ChangeNotifier {
     return _selectedModelIds[engine];
   }
 
-  String get host => _host;
+  // Keep the user's LAN preference for other engines while this NPU
+  // service accepts connections only from the phone.
+  String get host =>
+      _state.engine == InferenceEngine.mobiInfer ? '127.0.0.1' : _host;
   int get port => _port;
   bool get exposesLanWithoutApiKey =>
-      _host == '0.0.0.0' && _apiKey.trim().isEmpty;
+      host == '0.0.0.0' && _apiKey.trim().isEmpty;
 
   /// Address other devices on the LAN can reach when listening on all
   /// interfaces. Falls back to the raw host until the local IP resolves.
   String get displayAddress {
-    if (_host == '0.0.0.0') {
+    if (host == '0.0.0.0') {
       return '${_pendingDisplayHost ?? _host}:$_port';
     }
-    return '$_host:$_port';
+    return '$host:$_port';
   }
 
   String get displayUrl => 'http://$displayAddress';
@@ -570,7 +578,7 @@ class EngineRuntimeProvider extends ChangeNotifier {
       if (_disposed || operationEpoch != _operationEpoch) {
         return;
       }
-      _host = result.host;
+      if (_state.engine != InferenceEngine.mobiInfer) _host = result.host;
       _port = result.port;
       _scheduleDisplayHostRefresh();
       _state = _state.copyWith(

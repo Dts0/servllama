@@ -461,6 +461,32 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get mobiInferNpu => 'Hexagon NPU · Text only';
+
+  @override
+  String get mobiInferPackage =>
+      'Use this dedicated ModelScope package with the Snapdragon 8 Elite Gen 5 (SM8850). Allow 25 GB of free storage. Your existing GGUF files stay in llama.cpp.';
+
+  @override
+  String get mobiInferUnsupported =>
+      'This build requires Snapdragon 8 Elite Gen 5 (SM8850) on Android 12 or newer. The device check did not find a supported chip.';
+
+  @override
+  String get mobiInferDownload => 'Download HQ2 · 23.79 GB';
+
+  @override
+  String get mobiInferDownloadFailed =>
+      'Could not queue the model download. Check storage and try again.';
+
+  @override
+  String get mobiInferLoopback =>
+      'This engine serves text requests on this device only (127.0.0.1). The port and API key are shared with the other engines.';
+
+  @override
+  String get mobiInferContext =>
+      'Start with 4096 tokens. MobiInfer uses up to 8192 tokens even if the shared context setting is higher. Changing this setting also updates llama.cpp.';
+
+  @override
   String get serverConfigSectionNetwork => 'Network & access';
 
   @override

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:mnn_engine/mnn_engine.dart';
 import 'package:servllama/core/database/app_database.dart';
@@ -10,6 +11,7 @@ import 'package:servllama/core/models/library_model.dart';
 import 'package:servllama/core/models/model_asset.dart';
 import 'package:servllama/core/models/model_descriptor.dart';
 import 'package:servllama/core/repositories/local_model_repository.dart';
+import 'package:servllama/core/services/mobiinfer_model_store.dart';
 import 'package:servllama/core/utils/new_id.dart';
 
 /// The shared SQL model catalog. File operations remain with their owning store.
@@ -17,22 +19,85 @@ class UnifiedModelRepository {
   UnifiedModelRepository({
     LocalModelRepository? localModelRepository,
     MnnEngine? mnnEngine,
+    MobiInferModelStore? mobiInferStore,
     AppLogger? logger,
     AppDatabase? database,
   }) : _localModelRepository =
            localModelRepository ?? LocalModelRepository(database: database),
        _mnnEngine = mnnEngine ?? MnnEngine.instance,
+       _mobiInfer = mobiInferStore ?? MobiInferModelStore.instance,
        _logger = logger ?? AppLogger.instance,
        database =
            database ?? localModelRepository?.database ?? AppDatabase.current;
 
   final LocalModelRepository _localModelRepository;
   final MnnEngine _mnnEngine;
+  final MobiInferModelStore _mobiInfer;
   final AppLogger _logger;
   final AppDatabase? database;
 
   static const mnnInventoryMarker = 'mnnSqlInventoryComplete';
   static const missingModelsCleanupMarker = 'legacyMissingLlmAssetsRemoved';
+
+  /// Older builds discovered HQ2 on disk. Index it once, retaining any
+  /// existing asset ID so assistant references remain valid after upgrading.
+  Future<void> registerLegacyMobiInferInventory() async {
+    const marker = 'mobiInferSqlInventoryComplete';
+    final db = database ?? await AppDatabase.shared();
+    if (await db.metadata(marker) == '1') return;
+    try {
+      final dir = await _mobiInfer.installedDirectory();
+      if (dir != null) await _registerMobiInfer(dir);
+      await db.setMetadata(marker, '1');
+    } on FileSystemException {
+      _logger.warning(
+        'MobiInfer inventory unavailable',
+        channel: LogChannel.model,
+      );
+    } on MobiInferDownloadException {
+      _logger.warning('Invalid MobiInfer inventory', channel: LogChannel.model);
+    }
+  }
+
+  Future<void> registerInstalledMobiInfer() async {
+    final dir = await _mobiInfer.installedDirectory();
+    if (dir == null) {
+      throw const ModelOperationException(
+        ModelOperationErrorCode.modelNotFound,
+      );
+    }
+    await _registerMobiInfer(dir);
+  }
+
+  Future<void> _registerMobiInfer(Directory dir) async {
+    final db = database ?? await AppDatabase.shared();
+    final engine = InferenceEngine.mobiInfer.storageValue;
+    final name = await _mobiInfer.currentName();
+    final modified = (await dir.stat()).modified.millisecondsSinceEpoch;
+    await db.transaction(() async {
+      final rows = await db.query(
+        'SELECT id FROM model_assets WHERE engine=? AND path=?',
+        [engine, dir.path],
+      );
+      await saveAsset(
+        ModelAsset(
+          id: rows.isEmpty ? newId() : rows.single.read<String>('id'),
+          kind: AssetKind.llm,
+          engine: engine,
+          runtimeId: MobiInferModelStore.modelId,
+          storageOwner: 'app',
+          path: dir.path,
+          name: name,
+          revision: MobiInferModelStore.revision,
+          manifest: {
+            'sizeBytes': MobiInferModelStore.totalBytes,
+            'importedAt': modified,
+            'repoId': MobiInferModelStore.repoId,
+          },
+        ),
+      );
+    });
+  }
 
   /// SQL-only admission cleanup for old soft-deleted language-model records.
   Future<void> cleanupLegacyMissingModels() async {
@@ -150,7 +215,9 @@ class UnifiedModelRepository {
       await _localModelRepository.deleteModel(_gguf(current).id);
       return;
     }
-    if (current.storageOwner != 'external') {
+    if (current.engine == InferenceEngine.mobiInfer.storageValue) {
+      await _mobiInfer.delete(current.runtimeId, current.path);
+    } else if (current.storageOwner != 'external') {
       await _mnnEngine.deleteImportedModel(current.runtimeId);
     }
     final db = database ?? await AppDatabase.shared();
@@ -171,6 +238,20 @@ class UnifiedModelRepository {
     if (name == current.name) return _fromAsset(current);
     if (current.engine == InferenceEngine.llamaCpp.storageValue) {
       await _localModelRepository.renameModel(_gguf(current).id, name);
+      return _fromAsset((await asset(current.id))!);
+    }
+    if (current.engine == InferenceEngine.mobiInfer.storageValue) {
+      final db = database ?? await AppDatabase.shared();
+      await _mobiInfer.rename(current.runtimeId, current.path, name);
+      try {
+        await db.execute('UPDATE model_assets SET name=? WHERE id=?', [
+          name,
+          current.id,
+        ]);
+      } catch (_) {
+        await _mobiInfer.rename(current.runtimeId, current.path, current.name);
+        rethrow;
+      }
       return _fromAsset((await asset(current.id))!);
     }
     if (current.storageOwner == 'external') {
@@ -306,8 +387,10 @@ class UnifiedModelRepository {
       supportsToolCalling: a.manifest['tools'] == true,
       hasMmproj: gguf?.mmprojFilePath != null,
       sourceValue: gguf?.sourceValue,
-      repoId: gguf?.repoId,
-      revision: gguf?.revision,
+      repoId: gguf?.repoId ?? a.manifest['repoId'] as String?,
+      revision: engine == InferenceEngine.mobiInfer
+          ? a.revision
+          : gguf?.revision,
       warnings: List<String>.from(a.manifest['warnings'] as List? ?? const []),
       isExternal: a.storageOwner == 'external',
     );
