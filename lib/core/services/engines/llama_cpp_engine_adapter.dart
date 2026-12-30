@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:servllama/core/logging/app_logger.dart';
 import 'package:servllama/core/models/engine_runtime_state.dart';
 import 'package:servllama/core/models/inference_engine.dart';
 import 'package:servllama/core/models/llama_cpp_backend.dart';
@@ -87,7 +88,7 @@ class LlamaCppEngineAdapter implements InferenceEngineAdapter {
         settings.llamaCppBackend.name,
       );
       // CPU never needs JNI. Only a partial budget needs a capability
-      // check against the installed server executable.
+      // check against the installed runtime.
       final LlamaCppDeviceProbeResult probe;
       if (selectedBackend != LlamaCppBackend.cpu) {
         probe = await _deviceProbeService.probe(
@@ -102,6 +103,18 @@ class LlamaCppEngineAdapter implements InferenceEngineAdapter {
       }
       _throwIfCancelled();
       final offloadBackend = probe.resolve(selectedBackend);
+      if (offloadBackend != selectedBackend) {
+        AppLogger.instance.event(
+          'llama.backend_fallback',
+          channel: LogChannel.engine,
+          level: LogLevel.warning,
+          fields: {
+            'requested': selectedBackend.name,
+            'backend': offloadBackend.name,
+            'probe_failed': probe.error != null,
+          },
+        );
+      }
 
       final List<String> launchArgs;
       try {

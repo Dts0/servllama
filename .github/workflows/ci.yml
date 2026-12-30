@@ -45,14 +45,38 @@ jobs:
           retention-days: 14
 
   apk:
-    name: ARM64 test APK with MobiInfer
+    name: ARM64 test APK with OpenCL, Hexagon and MobiInfer
     if: github.ref == 'refs/heads/dev_gui' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Restore the patched CPU, OpenCL and Hexagon runtime
+        id: llama
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: &llama-files |
+            android/app/src/main/jniLibs/arm64-v8a/libggml*.so
+            android/app/src/main/jniLibs/arm64-v8a/libllama*.so
+            android/app/src/main/jniLibs/arm64-v8a/libmtmd.so
+            assets/bin/llama_server_manifest.json
+            assets/licenses/llama-cpp-native.txt
+          key: llama-snapdragon-arm64-${{ hashFiles('tool/build_llama_*.py', 'tool/prepare_llama_*.py', 'patches/llama.cpp/*.patch', 'patches/llama.cpp/jni/*.h', 'patches/llama.cpp/CMakeUserPresets.servllama.json', 'patches/llama.cpp/build_unified_android.sh') }}
+      - name: Compile the patched llama.cpp CLI and JNI server with the Snapdragon toolchain
+        if: steps.llama.outputs.cache-hit != 'true'
+        run: |
+          python3 tool/build_llama_snapdragon.py --jobs 4
+          # Reclaim the compiler image before installing Flutter and the Android SDK.
+          image=$(PYTHONPATH=tool python3 -c "import build_llama_snapdragon as snap; print(snap.TOOLCHAIN)")
+          docker image rm "$image"
+      - name: Cache the verified runtime before adding MobiInfer
+        if: steps.llama.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: *llama-files
+          key: ${{ steps.llama.outputs.cache-primary-key }}
       - uses: ./.github/actions/setup-servllama
       - name: Install Android tools
         run: |
@@ -65,22 +89,6 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Cache the patched llama.cpp CPU runtime and its build manifest
-        id: llama
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: |
-            android/app/src/main/jniLibs/arm64-v8a/libggml.so
-            android/app/src/main/jniLibs/arm64-v8a/libggml-base.so
-            android/app/src/main/jniLibs/arm64-v8a/libggml-cpu-*.so
-            android/app/src/main/jniLibs/arm64-v8a/libllama*.so
-            android/app/src/main/jniLibs/arm64-v8a/libmtmd.so
-            assets/bin/llama_server_manifest.json
-            assets/licenses/llama-cpp-native.txt
-          key: llama-cpu-arm64-ubuntu24-${{ hashFiles('tool/build_llama_cpu.py', 'tool/prepare_llama_runtime.py', 'patches/llama.cpp/0002-partial-preload.patch') }}
-      - name: Build pinned llama.cpp with partial weight preloading and hot experts
-        if: steps.llama.outputs.cache-hit != 'true'
-        run: python tool/build_llama_cpu.py --jobs 4
       - name: Cache the speech library and its build manifest together
         id: speech
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5

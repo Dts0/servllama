@@ -1373,13 +1373,13 @@ abstract class AppLocalizations {
   /// No description provided for @llamaCppBackendOpencl.
   ///
   /// In en, this message translates to:
-  /// **'GPU (OpenCL)'**
+  /// **'GPU (OpenCL, experimental)'**
   String get llamaCppBackendOpencl;
 
   /// No description provided for @llamaCppBackendHexagon.
   ///
   /// In en, this message translates to:
-  /// **'Hexagon (experimental)'**
+  /// **'NPU (Hexagon, experimental)'**
   String get llamaCppBackendHexagon;
 
   /// No description provided for @llamaCppBackendCpuDescription.
@@ -1391,13 +1391,13 @@ abstract class AppLocalizations {
   /// No description provided for @llamaCppBackendOpenclDescription.
   ///
   /// In en, this message translates to:
-  /// **'Offload layers to Adreno GPU via OpenCL.'**
+  /// **'Run supported operations on the GPU via OpenCL.'**
   String get llamaCppBackendOpenclDescription;
 
   /// No description provided for @llamaCppBackendHexagonDescription.
   ///
   /// In en, this message translates to:
-  /// **'NPU acceleration on Snapdragon 8 Gen 2 and later.'**
+  /// **'Run supported operations on the Snapdragon NPU via Hexagon.'**
   String get llamaCppBackendHexagonDescription;
 
   /// No description provided for @llamaCppBackendUnavailable.
@@ -1409,13 +1409,13 @@ abstract class AppLocalizations {
   /// No description provided for @llamaCppBackendProbeFailed.
   ///
   /// In en, this message translates to:
-  /// **'Could not check llama.cpp backends. CPU will be used if nothing else is available. Details are in the engine log.'**
+  /// **'Detection failed. If the selected backend is still unavailable at startup, the server will use the CPU. See the engine log for details.'**
   String get llamaCppBackendProbeFailed;
 
   /// No description provided for @llamaCppBackendSavedUnavailable.
   ///
   /// In en, this message translates to:
-  /// **'The saved backend is currently unavailable. Choose another backend before starting, or use Auto.'**
+  /// **'The saved backend is unavailable. If it remains unavailable at startup, the server will use the CPU.'**
   String get llamaCppBackendSavedUnavailable;
 
   /// No description provided for @llamaCppGpuLayers.
@@ -1427,7 +1427,7 @@ abstract class AppLocalizations {
   /// No description provided for @llamaCppGpuLayersDescription.
   ///
   /// In en, this message translates to:
-  /// **'How many layers to place on the selected GPU or NPU. Higher values use the accelerator more.'**
+  /// **'Start with a few layers. Zero disables layer offload. With formats such as IQ1_S, some operations may still run on the CPU or the model may fail to load.'**
   String get llamaCppGpuLayersDescription;
 
   /// No description provided for @serverConfigSectionLogging.

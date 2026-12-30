@@ -7,6 +7,7 @@ class LlamaCppDeviceProbeResult {
     this.rawOutput = '',
     this.error,
     this.useNativeRuntime = true,
+    this.cpuCapabilities = const {},
   });
 
   static const LlamaCppDeviceProbeResult cpuOnly = LlamaCppDeviceProbeResult();
@@ -17,6 +18,9 @@ class LlamaCppDeviceProbeResult {
   final String? error;
   final bool useNativeRuntime;
 
+  // Verified at build time, independent of the JNI driver probe.
+  final Set<String> cpuCapabilities;
+
   // Advertised by the patched server before the standard device listing.
   static final _capabilities = RegExp(
     r'^ServLlama: ([^\r\n]+)',
@@ -24,6 +28,7 @@ class LlamaCppDeviceProbeResult {
   );
 
   bool _supports(String flag) {
+    if (cpuCapabilities.contains(flag)) return true;
     if (error != null) return false;
     final flags = _capabilities.firstMatch(rawOutput)?.group(1);
     return flags?.split(' ').contains(flag) ?? false;
@@ -58,6 +63,7 @@ class LlamaCppDeviceProbeResult {
 LlamaCppDeviceProbeResult parseLlamaCppListDevices(
   String output, {
   bool useNativeRuntime = true,
+  Set<String> cpuCapabilities = const {},
 }) {
   // Official v1.2.0 can publish HTP0 after substituting v73 for an
   // unsupported or unknown DSP. Keep the official binaries unchanged, but
@@ -109,5 +115,6 @@ LlamaCppDeviceProbeResult parseLlamaCppListDevices(
     hexagonDeviceName: hexagonName,
     rawOutput: output,
     useNativeRuntime: useNativeRuntime,
+    cpuCapabilities: cpuCapabilities,
   );
 }

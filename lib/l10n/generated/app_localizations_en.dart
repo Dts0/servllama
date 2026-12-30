@@ -709,10 +709,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get llamaCppBackendCpu => 'CPU';
 
   @override
-  String get llamaCppBackendOpencl => 'GPU (OpenCL)';
+  String get llamaCppBackendOpencl => 'GPU (OpenCL, experimental)';
 
   @override
-  String get llamaCppBackendHexagon => 'Hexagon (experimental)';
+  String get llamaCppBackendHexagon => 'NPU (Hexagon, experimental)';
 
   @override
   String get llamaCppBackendCpuDescription =>
@@ -720,29 +720,29 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get llamaCppBackendOpenclDescription =>
-      'Offload layers to Adreno GPU via OpenCL.';
+      'Run supported operations on the GPU via OpenCL.';
 
   @override
   String get llamaCppBackendHexagonDescription =>
-      'NPU acceleration on Snapdragon 8 Gen 2 and later.';
+      'Run supported operations on the Snapdragon NPU via Hexagon.';
 
   @override
   String get llamaCppBackendUnavailable => 'Not available on this device.';
 
   @override
   String get llamaCppBackendProbeFailed =>
-      'Could not check llama.cpp backends. CPU will be used if nothing else is available. Details are in the engine log.';
+      'Detection failed. If the selected backend is still unavailable at startup, the server will use the CPU. See the engine log for details.';
 
   @override
   String get llamaCppBackendSavedUnavailable =>
-      'The saved backend is currently unavailable. Choose another backend before starting, or use Auto.';
+      'The saved backend is unavailable. If it remains unavailable at startup, the server will use the CPU.';
 
   @override
   String get llamaCppGpuLayers => 'Offloaded layers';
 
   @override
   String get llamaCppGpuLayersDescription =>
-      'How many layers to place on the selected GPU or NPU. Higher values use the accelerator more.';
+      'Start with a few layers. Zero disables layer offload. With formats such as IQ1_S, some operations may still run on the CPU or the model may fail to load.';
 
   @override
   String get serverConfigSectionLogging => 'Logs';

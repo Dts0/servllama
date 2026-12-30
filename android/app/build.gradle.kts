@@ -23,12 +23,19 @@ val llamaRuntime = JsonSlurper().parse(llamaRuntimeManifest) as Map<*, *>
 val llamaSourceRuntime = llamaRuntime.keys == setOf("version") &&
     (llamaRuntime["version"] as? String)?.isNotBlank() == true
 val llamaPatchedCpu = llamaRuntime["distribution"] == "source-cpu"
+val llamaPatchedSnapdragon = llamaRuntime["distribution"] == "source-snapdragon"
+val llamaPatched = llamaPatchedCpu || llamaPatchedSnapdragon
+val llamaHasJni = llamaSourceRuntime || llamaPatchedSnapdragon
 val llamaPatchedVersion = "v1.2.0+expert-debug"
+val llamaSnapdragonVersion = "$llamaPatchedVersion-snapdragon"
 check(llamaPatchedCpu || llamaRuntime["version"] !in setOf(llamaPatchedVersion, "v1.2.0+hot-experts")) {
     "Hot-expert support requires the patched CPU runtime manifest"
 }
+check(llamaPatchedSnapdragon || llamaRuntime["version"] != llamaSnapdragonVersion) {
+    "Accelerated hot-expert builds require the patched Snapdragon runtime manifest"
+}
 val llamaMinSdk = if (llamaSourceRuntime) 28 else {
-    check(llamaPatchedCpu || llamaRuntime["distribution"] == null || llamaRuntime["distribution"] == "official") {
+    check(llamaPatched || llamaRuntime["distribution"] == null || llamaRuntime["distribution"] == "official") {
         "Unknown llama runtime distribution; use the source workflow or official preparation tool."
     }
     val requiredFields = setOf("schemaVersion", "version", "variant", "source", "artifact",
@@ -38,7 +45,7 @@ val llamaMinSdk = if (llamaSourceRuntime) 28 else {
         llamaRuntime["libraries"] is List<*>) { "Incomplete llama runtime manifest" }
     val variant = llamaRuntime["variant"] as? String
     check(variant == "cpu" || variant == "snapdragon") { "Invalid llama runtime variant" }
-    val expectedApi = if (variant == "cpu") 28 else 34
+    val expectedApi = if (variant == "cpu" || llamaPatchedSnapdragon) 28 else 34
     check((llamaRuntime["minSdk"] as? Number)?.toInt() == expectedApi) {
         "llama runtime minimum SDK does not match its variant"
     }
@@ -69,7 +76,7 @@ android {
         targetSdk = 35
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        if (llamaSourceRuntime) {
+        if (llamaHasJni) {
             externalNativeBuild {
                 cmake {
                     arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
@@ -78,9 +85,9 @@ android {
         }
     }
 
-    // The JNI server ABI is provided only by the Snapdragon source bundle.
-    // Patched CPU and official CLI runtimes run as child processes.
-    if (llamaSourceRuntime) {
+    // Both Snapdragon source builds expose the JNI server ABI. CPU execution
+    // still uses the server subprocess even when the bridge is packaged.
+    if (llamaHasJni) {
         externalNativeBuild {
             cmake {
                 path = file("src/main/cpp/CMakeLists.txt")
@@ -180,7 +187,10 @@ tasks.named("preBuild").configure { dependsOn(verifySpeechNative) }
 val verifyLlamaNative by tasks.registering {
     val directory = file("src/main/jniLibs/arm64-v8a")
     val preloadPatch = rootProject.file("../patches/llama.cpp/0002-partial-preload.patch")
-    if (llamaPatchedCpu) inputs.file(preloadPatch)
+    val jniPatch = rootProject.file("../patches/llama.cpp/0002-servllama-jni-server.patch")
+    val unifiedPatch = rootProject.file("../patches/llama.cpp/0003-unified-snapdragon.patch")
+    if (llamaPatched) inputs.file(preloadPatch)
+    if (llamaPatchedSnapdragon) inputs.files(jniPatch, unifiedPatch)
     val mobiManifest = rootProject.file("../native/mobiinfer/android-arm64-v8a.json")
     inputs.file(mobiManifest)
     inputs.file(llamaRuntimeManifest)
@@ -196,7 +206,7 @@ val verifyLlamaNative by tasks.registering {
             ?: emptySet()
         val mobiNames = mutableSetOf<String>()
         if (nativeNames.any { it.startsWith("libmobi") || it == "libomni.so" }) {
-            check(llamaPatchedCpu) { "MobiInfer requires the separate llama.cpp CPU runtime" }
+            check(llamaPatched) { "MobiInfer requires a patched runtime with non-overlapping DSP names" }
             val mobi = JsonSlurper().parse(mobiManifest) as Map<*, *>
             for (entry in mobi["libraries"] as List<*>) {
                 val record = entry as Map<*, *>
@@ -251,26 +261,41 @@ val verifyLlamaNative by tasks.registering {
                 source["commit"] == "7b923e60af99239b876f33c192b736623ab573cf") {
                 "llama runtime source does not match the pinned revision"
             }
-            if (llamaPatchedCpu) {
-                val patchHash = MessageDigest.getInstance("SHA-256").digest(preloadPatch.readBytes())
+            if (llamaPatched) {
+                fun patchHash(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
                     .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-                check(variant == "cpu" && metadata["version"] == llamaPatchedVersion &&
-                    artifact["patch"] == preloadPatch.name && artifact["sha256"] == patchHash &&
-                    artifact["unmodified"] == false) { "Rebuild the patched llama CPU runtime" }
+                check(artifact["patch"] == preloadPatch.name && artifact["sha256"] == patchHash(preloadPatch) &&
+                    artifact["unmodified"] == false) { "Rebuild the patched llama runtime" }
+                if (llamaPatchedSnapdragon) {
+                    check(variant == "snapdragon" && metadata["version"] == llamaSnapdragonVersion &&
+                        metadata["backends"] == listOf("cpu", "opencl", "hexagon") &&
+                        metadata["cpuCapabilities"] == listOf("--preload-mib", "--hot-experts") &&
+                        artifact["jniPatchSha256"] == patchHash(jniPatch) &&
+                        artifact["unifiedPatchSha256"] == patchHash(unifiedPatch)) {
+                        "Rebuild the patched Snapdragon runtime with the JNI and isolated DSP patches"
+                    }
+                } else {
+                    check(variant == "cpu" && metadata["version"] == llamaPatchedVersion) {
+                        "Rebuild the patched llama CPU runtime"
+                    }
+                }
             } else {
                 check(metadata["version"] == "v1.2.0" && source["buildTag"] == "b13368" &&
                     artifact["sha256"] == archiveHash && artifact["unmodified"] == true) {
                     "Official llama runtime provenance does not match the pinned release"
                 }
             }
-            val common = core - setOf("libggml-opencl.so", "libggml-hexagon.so") +
-                (if (llamaPatchedCpu) emptySet<String>() else setOf("libggml-rpc.so"))
-            val required = if (variant == "cpu") {
-                common + listOf("8.0_1", "8.2_1", "8.2_2", "8.6_1", "9.0_1", "9.2_1", "9.2_2")
-                    .map { "libggml-cpu-android_armv$it.so" }
-            } else {
-                common + setOf("libggml-cpu.so", "libggml-opencl.so", "libggml-hexagon.so") +
-                    setOf(73, 75, 79, 81, 85).map { "libggml-htp-v$it.so" }
+            val cpuVariants = listOf("8.0_1", "8.2_1", "8.2_2", "8.6_1", "9.0_1", "9.2_1", "9.2_2")
+                .map { "libggml-cpu-android_armv$it.so" }
+            val htpVersions = setOf(73, 75, 79, 81, 85)
+            val common = if (llamaPatched) core else core + "libggml-rpc.so"
+            val required = when {
+                variant == "cpu" -> common - setOf("libggml-opencl.so", "libggml-hexagon.so") + cpuVariants
+                // MobiInfer keeps the original DSP filenames. The standard
+                // loader uses the std prefix even when MobiInfer is absent.
+                llamaPatchedSnapdragon -> common + cpuVariants +
+                    htpVersions.map { "libggml-htp-std-v$it.so" }
+                else -> common + "libggml-cpu.so" + htpVersions.map { "libggml-htp-v$it.so" }
             }
             val libraries = metadata["libraries"] as? List<*> ?: error("Missing native hashes")
             val records = libraries.map { it as? Map<*, *> ?: error("Invalid native record") }

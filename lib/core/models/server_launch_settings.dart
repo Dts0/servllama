@@ -86,7 +86,8 @@ class ServerLaunchSettings {
       FlashAttentionMode.disabled;
   static const ServerLogLevel defaultLogLevel = ServerLogLevel.info;
   static const LlamaCppBackend defaultLlamaCppBackend = LlamaCppBackend.cpu;
-  static const int defaultLlamaCppGpuLayers = 99;
+  // Start small on phones where GPU/NPU buffers share RAM with the CPU.
+  static const int defaultLlamaCppGpuLayers = 4;
   static const int minLlamaCppGpuLayers = 0;
   static const int maxLlamaCppGpuLayers = 99;
   static const bool defaultMnnUseMmap = MnnLoadOptions.defaultUseMmap;
@@ -107,9 +108,9 @@ class ServerLaunchSettings {
   // Shown and launched backends. A compiled backend can stay in
   // [LlamaCppBackend] and still be reported by the device probe; remove it
   // from this list to hide it. CPU stays first and is the fallback.
-  // OpenCL is compiled, but Adreno results are not reliable enough to offer.
   static const List<LlamaCppBackend> supportedLlamaCppBackends = [
     LlamaCppBackend.cpu,
+    LlamaCppBackend.opencl,
     LlamaCppBackend.hexagon,
   ];
 

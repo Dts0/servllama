@@ -1,4 +1,4 @@
-"""Install pinned MobiInfer Android inference libraries alongside the patched CPU server."""
+"""Install pinned MobiInfer libraries alongside a compatible patched llama.cpp runtime."""
 
 import argparse
 import hashlib
@@ -8,6 +8,7 @@ import tempfile
 import urllib.request
 import zipfile
 
+from build_llama_snapdragon import STD_DSP_NAMES
 from prepare_llama_runtime import ANDROID_SYSTEM, DSP_NAMES, ROOT, elf_metadata, sha256_file
 
 
@@ -15,6 +16,7 @@ MANIFEST = ROOT / "native/mobiinfer/android-arm64-v8a.json"
 SPEC = json.loads(MANIFEST.read_text(encoding="utf-8"))
 RECORDS = {item["name"]: item for item in SPEC["libraries"]}
 NOTICE = "assets/licenses/mobiinfer.txt"
+COMPATIBLE_RUNTIMES = ("source-cpu", "source-snapdragon")
 
 
 def validate_library(name, data):
@@ -46,8 +48,16 @@ def install(apk, root=ROOT):
     if sha256_file(root / NOTICE) != SPEC["noticeSha256"]:
         raise ValueError("Missing or changed MobiInfer notice")
     manifest = json.loads((root / "assets/bin/llama_server_manifest.json").read_text())
-    if manifest.get("distribution") != "source-cpu":
-        raise ValueError("Prepare the patched llama.cpp CPU build first to avoid overlapping HTP kernels")
+    if manifest.get("distribution") not in COMPATIBLE_RUNTIMES:
+        raise ValueError("Prepare a patched llama.cpp CPU or Snapdragon build first")
+    # The standard Snapdragon loader resolves libggml-htp-std-v*.so. Never
+    # overwrite kernels from a runtime still using MobiInfer's stock names.
+    runtime_names = {entry["name"] for entry in manifest.get("libraries", [])}
+    overlap = RECORDS.keys() & runtime_names
+    if overlap:
+        raise ValueError(f"Overlapping MobiInfer and llama.cpp libraries: {sorted(overlap)}")
+    if manifest["distribution"] == "source-snapdragon" and not STD_DSP_NAMES <= runtime_names:
+        raise ValueError("Missing isolated llama.cpp DSP kernels")
     destination = root / "android/app/src/main/jniLibs/arm64-v8a"
     data = {}
     with zipfile.ZipFile(apk) as archive:

@@ -4,7 +4,7 @@
 
 CPU 使用 `llama-server` 子进程；Hexagon/OpenCL 使用 Android 私有进程 `:llama` 中的 JNI 服务。两条路径复用 `EngineRuntimeProvider`、`ResourceCoordinator` 和同一套启动配置，聊天继续通过 HTTP 调用。
 
-独立 Service 由 Android 以应用 UID 和 ClassLoader 创建，通过 `System.loadLibrary` 加载 JNI，再 `dlopen` 加载 `libllama-server-impl.so`，保留 FastRPC 所需的厂商库可见性。主进程保留 Flutter 业务 isolate、资源协调和前台通知；工作进程不创建 FlutterEngine。OpenCL 当前仍在产品界面隐藏。
+独立 Service 由 Android 以应用 UID 和 ClassLoader 创建，通过 `System.loadLibrary` 加载 JNI，再 `dlopen` 加载 `libllama-server-impl.so`，保留 FastRPC 所需的厂商库可见性。主进程保留 Flutter 业务 isolate、资源协调和前台通知；工作进程不创建 FlutterEngine。OpenCL 与 Hexagon 均为实验性选项，只有探测到的设备可以启用。
 
 ```mermaid
 flowchart TD
@@ -44,4 +44,6 @@ flowchart TD
 
 ## dev_gui 构建
 
-只有清单里仅包含 `version` 的源码构建使用上述 JNI 桥接。官方预编译包和带热门专家补丁的 CPU 包使用独立进程，通过 `--list-devices` 查询设备和预加载能力。CI 测试包内的 MobiInfer 使用自己的 `:mobiinfer` 服务及专用模型，不参与 llama.cpp 的设备探测。
+清单标记为 `source-snapdragon` 的测试包和只有 `version` 的 JNI 源码包使用上述桥接。测试包的 CPU 子进程通过 `SERVLLAMA_CPU_ONLY=1` 跳过硬件驱动加载，预加载能力从打包校验过的 `cpuCapabilities` 读取。官方预编译包和仅 CPU 的补丁包继续使用 `--list-devices`。
+
+标准版 Hexagon 通过 `libggml-htp-std-v*.so` 加载 DSP 程序。MobiInfer 使用原名 `libggml-htp-v*.so`、独立的 `:mobiinfer` 服务和专用模型。两者可以在同一 APK 内切换，不能交叉加载共享库。

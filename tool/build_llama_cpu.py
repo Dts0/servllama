@@ -51,6 +51,14 @@ def package(payload, root=ROOT):
     return install_payload(payload, manifest, root)
 
 
+def checkout_source(src):
+    # Fetch exactly the audited revision in a clean tree. Never patch the user's checkout.
+    subprocess.run(["git", "init", "-q", src], check=True)
+    subprocess.run(["git", "fetch", "--depth=1", "--no-tags", REPOSITORY, COMMIT],
+                   cwd=src, check=True)
+    subprocess.run(["git", "checkout", "-q", "--detach", COMMIT], cwd=src, check=True)
+
+
 def build(work, sdk, jobs):
     src = work / "src"
     out = work / "build"
@@ -59,11 +67,7 @@ def build(work, sdk, jobs):
     cmake = tools / "cmake"
     strip = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
 
-    # Fetch exactly the audited revision in a clean tree. Never patch the user's checkout.
-    subprocess.run(["git", "init", "-q", src], check=True)
-    subprocess.run(["git", "fetch", "--depth=1", "--no-tags", REPOSITORY, COMMIT],
-                   cwd=src, check=True)
-    subprocess.run(["git", "checkout", "-q", "--detach", COMMIT], cwd=src, check=True)
+    checkout_source(src)
     subprocess.run(["git", "apply", PATCH], cwd=src, check=True)
     subprocess.run([
         cmake, "-G", "Ninja", "-S", src, "-B", out, f"-DCMAKE_MAKE_PROGRAM={tools / 'ninja'}",

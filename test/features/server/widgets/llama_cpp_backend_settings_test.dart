@@ -72,7 +72,12 @@ void main() {
           .onTap,
       isNotNull,
     );
-    expect(find.byKey(const Key('llama_cpp_backend_opencl')), findsNothing);
+    expect(
+      tester
+          .widget<ListTile>(find.byKey(const Key('llama_cpp_backend_opencl')))
+          .onTap,
+      isNull,
+    );
     expect(
       tester
           .widget<ListTile>(find.byKey(const Key('llama_cpp_backend_hexagon')))
@@ -82,38 +87,71 @@ void main() {
     expect(find.byKey(const Key('llama_cpp_gpu_layers')), findsNothing);
   });
 
-  testWidgets('offers Hexagon while hiding a discovered OpenCL device', (
-    tester,
-  ) async {
-    await showSettings(tester);
-    expect(find.byKey(const Key('llama_cpp_backend_opencl')), findsNothing);
-    final tile = find.byKey(const Key('llama_cpp_backend_hexagon'));
-    expect(tester.widget<ListTile>(tile).onTap, isNotNull);
-    await tester.tap(tile);
-    await tester.pumpAndSettle();
-    expect(provider.llamaCppBackend, LlamaCppBackend.hexagon);
-    expect(
-      await KvStorage().getString(ServerPrefsKeys.llamaCppBackend),
-      'hexagon',
-    );
-    expect(find.byKey(const Key('llama_cpp_gpu_layers')), findsOneWidget);
-  });
+  testWidgets(
+    'switches between detected accelerators and CPU without losing the CPU budget',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        ServerPrefsKeys.preloadWithLazyNgram: true,
+        ServerPrefsKeys.preloadBudgetMiB: 5120,
+        ServerPrefsKeys.hotExperts: false,
+      });
+      await provider.load();
+      await showSettings(tester);
+      await tester.tap(find.byKey(const Key('llama_cpp_backend_opencl')));
+      await tester.pumpAndSettle();
+      expect(provider.llamaCppBackend, LlamaCppBackend.opencl);
+      expect(find.textContaining('IQ1_S'), findsOneWidget);
+      expect(provider.llamaCppGpuLayers, 4);
+      final layers = find.descendant(
+        of: find.byKey(const Key('llama_cpp_gpu_layers')),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(layers, '8');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(provider.llamaCppGpuLayers, 8);
+      final tile = find.byKey(const Key('llama_cpp_backend_hexagon'));
+      await tester.ensureVisible(tile);
+      expect(tester.widget<ListTile>(tile).onTap, isNotNull);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(provider.llamaCppBackend, LlamaCppBackend.hexagon);
+      expect(
+        await KvStorage().getString(ServerPrefsKeys.llamaCppBackend),
+        'hexagon',
+      );
+      expect(find.byKey(const Key('llama_cpp_gpu_layers')), findsOneWidget);
 
-  testWidgets('restores an old OpenCL selection as CPU without a GPU option', (
-    tester,
-  ) async {
+      final cpu = find.byKey(const Key('llama_cpp_backend_cpu'));
+      await tester.ensureVisible(cpu);
+      await tester.tap(cpu);
+      await tester.pumpAndSettle();
+      expect(provider.llamaCppBackend, LlamaCppBackend.cpu);
+      expect(find.byKey(const Key('llama_cpp_gpu_layers')), findsNothing);
+      await provider.load();
+      expect(provider.llamaCppGpuLayers, 8);
+      expect(provider.preloadWithLazyNgram, isTrue);
+      expect(provider.preloadBudgetMiB, 5120);
+      expect(provider.hotExperts, isFalse);
+    },
+  );
+
+  testWidgets('restores OpenCL as the selected backend', (tester) async {
     SharedPreferences.setMockInitialValues({
       ServerPrefsKeys.llamaCppBackend: 'opencl',
     });
     await provider.load();
     await showSettings(tester);
 
-    expect(provider.llamaCppBackend, LlamaCppBackend.cpu);
-    expect(await KvStorage().getString(ServerPrefsKeys.llamaCppBackend), 'cpu');
-    expect(find.byKey(const Key('llama_cpp_backend_opencl')), findsNothing);
-    expect(find.byKey(const Key('llama_cpp_gpu_layers')), findsNothing);
+    expect(provider.llamaCppBackend, LlamaCppBackend.opencl);
+    expect(
+      await KvStorage().getString(ServerPrefsKeys.llamaCppBackend),
+      'opencl',
+    );
+    expect(find.byKey(const Key('llama_cpp_backend_opencl')), findsOneWidget);
+    expect(find.byKey(const Key('llama_cpp_gpu_layers')), findsOneWidget);
   });
-  const savedUnavailableText = '已保存的后端当前不可用，请在启动前改选其他后端，或使用自动。';
+  const savedUnavailableText = '已保存的后端当前不可用。启动时若仍不可用，将使用 CPU。';
 
   testWidgets(
     'does not probe while an unresolved runtime still holds resources',

@@ -38,11 +38,11 @@ class LlamaCppDeviceProbeService {
 
   LlamaCppDeviceProbeResult? get cached => _cached;
 
-  // Only the upstream source build includes the JNI bridge. Both the
-  // patched CPU package and official binaries advertise devices via CLI.
-  Future<bool> _usesJni() async {
+  // JNI lists accelerators. In the combined build the CPU flags are
+  // separately attested so CPU startup never needs a vendor driver probe.
+  Future<({bool useJni, Set<String> cpuCapabilities})> _runtime() async {
     if (_readManifest == null && (_runner != null || _resultOverride != null)) {
-      return true;
+      return (useJni: true, cpuCapabilities: const <String>{});
     }
     final manifest =
         jsonDecode(
@@ -52,7 +52,21 @@ class LlamaCppDeviceProbeService {
                   )),
             )
             as Map<String, dynamic>;
-    return manifest.length == 1 && manifest['version'] is String;
+    if (manifest['distribution'] == 'source-snapdragon') {
+      final flags = manifest['cpuCapabilities'];
+      return (
+        useJni: true,
+        cpuCapabilities: flags is List
+            ? Set<String>.unmodifiable(flags.whereType<String>())
+            : const <String>{},
+      );
+    }
+    // The original JNI build carries just a version. CPU-only and
+    // prebuilt distributions use the executable's --list-devices output.
+    return (
+      useJni: manifest.length == 1 && manifest['version'] is String,
+      cpuCapabilities: const <String>{},
+    );
   }
 
   static Future<String> _runCli(Map<String, String> environment) async {
@@ -96,10 +110,15 @@ class LlamaCppDeviceProbeService {
     final override = _resultOverride;
     if (override != null) return _cached = override();
     var useJni = true;
+    Set<String> cpuCapabilities = const {};
     LlamaCppDeviceProbeResult result;
     try {
-      useJni = await _usesJni();
-      if (cpuOnly && useJni) return LlamaCppDeviceProbeResult.cpuOnly;
+      final runtime = await _runtime();
+      useJni = runtime.useJni;
+      cpuCapabilities = runtime.cpuCapabilities;
+      if (cpuOnly && useJni) {
+        return LlamaCppDeviceProbeResult(cpuCapabilities: cpuCapabilities);
+      }
       final cached = _cached;
       if (!force &&
           cached != null &&
@@ -111,7 +130,11 @@ class LlamaCppDeviceProbeService {
                     _nativeClient.probe(environment: environment))
                 .timeout(_timeout)
           : await _cliRunner(environment);
-      result = parseLlamaCppListDevices(output, useNativeRuntime: useJni);
+      result = parseLlamaCppListDevices(
+        output,
+        useNativeRuntime: useJni,
+        cpuCapabilities: cpuCapabilities,
+      );
       _logger.debug(
         useJni
             ? 'llama.cpp JNI device probe:\n$output'
@@ -128,6 +151,7 @@ class LlamaCppDeviceProbeService {
       );
       result = LlamaCppDeviceProbeResult(
         useNativeRuntime: useJni,
+        cpuCapabilities: cpuCapabilities,
         error: error is PlatformException
             ? error.code
             : error.runtimeType.toString(),

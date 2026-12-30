@@ -16,6 +16,7 @@ import sys
 import zipfile
 
 import build_llama_cpu as cpu
+import build_llama_snapdragon as snap
 import prepare_mobiinfer as mobi
 from prepare_llama_runtime import (
     ANDROID_SYSTEM, BUILD, COMMIT, DSP_NAMES, VARIANTS, VERSION,
@@ -56,6 +57,10 @@ SOURCE_CORE = {
     "libllama-server.so", "libmtmd.so",
 }
 SOURCE_DSP = {f"libggml-htp-v{version}.so" for version in (73, 75, 79, 81)}
+PATCHED_BUILDS = {
+    "source-cpu": (cpu.CPU_SPEC, cpu.provenance, "CPU"),
+    "source-snapdragon": (snap.SNAP_SPEC, snap.provenance, "Snapdragon"),
+}
 
 
 def runtime_distribution(manifest):
@@ -65,12 +70,16 @@ def runtime_distribution(manifest):
     if (manifest.get("version") in (cpu.CPU_VERSION, VERSION + "+hot-experts") and
             manifest.get("distribution") != "source-cpu"):
         raise ValueError("Hot-expert support requires the patched CPU runtime manifest")
+    if manifest.get("version") == snap.SNAP_VERSION and manifest.get("distribution") != "source-snapdragon":
+        raise ValueError("Accelerated hot-expert builds require the patched Snapdragon runtime manifest")
     if set(manifest) == {"version"}:
         if not isinstance(manifest.get("version"), str) or not manifest["version"].strip():
             raise ValueError("Source runtime requires a nonempty version")
         return "source"
-    if manifest.get("distribution") == "source-cpu":
-        if (any(manifest.get(key) != value for key, value in cpu.provenance().items()) or
+    distribution = manifest.get("distribution")
+    if isinstance(distribution, str) and distribution in PATCHED_BUILDS:
+        _, provenance, label = PATCHED_BUILDS[distribution]
+        if (any(manifest.get(key) != value for key, value in provenance().items()) or
                 not isinstance(manifest.get("libraries"), list) or
                 not all(isinstance(record, dict) and
                         {"name", "bytes", "sha256"}.issubset(record)
@@ -78,8 +87,8 @@ def runtime_distribution(manifest):
                 not isinstance(manifest.get("license"), dict) or
                 manifest["license"].get("asset") != "assets/licenses/llama-cpp-native.txt" or
                 not manifest["license"].get("sha256")):
-            raise ValueError("Invalid patched CPU runtime provenance")
-        return "source-cpu"
+            raise ValueError(f"Invalid patched {label} runtime provenance")
+        return distribution
     if manifest.get("distribution", "official") != "official":
         raise ValueError("Invalid source runtime manifest or unknown distribution")
     # Rich legacy official manifests remain supported, but partial official
@@ -204,9 +213,11 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None, require_m
     llama = json.loads(llama_manifest_path.read_text(encoding="utf-8"))
     distribution = runtime_distribution(llama)
     variant = "source-snapdragon" if distribution == "source" else llama["variant"]
+    uses_jni = distribution in ("source", "source-snapdragon")
+    snap_payload = {}
     libraries = []
     if distribution != "source":
-        spec = cpu.CPU_SPEC if distribution == "source-cpu" else VARIANTS[variant]
+        spec = PATCHED_BUILDS[distribution][0] if distribution in PATCHED_BUILDS else VARIANTS[variant]
         llama_records = {record["name"]: record for record in llama["libraries"]}
         errors = []
     else:
@@ -244,8 +255,8 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None, require_m
         has_mobi = bool(packaged_names & (mobi.RECORDS.keys() - DSP_NAMES))
         mobi_names = set()
         if has_mobi or require_mobiinfer:
-            if distribution != "source-cpu":
-                errors.append("MobiInfer must be paired with the patched CPU server")
+            if distribution not in mobi.COMPATIBLE_RUNTIMES or spec["required"] & mobi.RECORDS.keys():
+                errors.append("MobiInfer requires a patched server with non-overlapping DSP filenames")
             mobi_names = set(mobi.RECORDS)
             try:
                 notice = archive.read("assets/flutter_assets/" + mobi.NOTICE)
@@ -254,7 +265,7 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None, require_m
             except KeyError:
                 errors.append("Missing MobiInfer license notice")
         missing = (REQUIRED | spec["required"] | mobi_names) - packaged_names
-        if distribution == "source":
+        if uses_jni:
             if JNI_BRIDGE not in packaged_names:
                 missing.add(JNI_BRIDGE)
         elif JNI_BRIDGE in packaged_names:
@@ -288,7 +299,7 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None, require_m
                            (load["address"] - load["offset"]) % 16384
                            for load in loads):
                         errors.append(f"{name}: LOAD segments are not 16 KiB aligned")
-                    if distribution == "source" and name in (JNI_BRIDGE, "libllama-server-impl.so"):
+                    if uses_jni and name in (JNI_BRIDGE, "libllama-server-impl.so"):
                         _, exports = elf_dynamic(data)
                         required_exports = JNI_EXPORTS if name == JNI_BRIDGE else JNI_SERVER_EXPORTS
                         record["checked_exports"] = sorted(required_exports & exports)
@@ -308,11 +319,14 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None, require_m
                 if name == pinned["name"] and (
                         digest != pinned["sha256"] or len(data) != pinned["bytes"]):
                     errors.append(f"{name}: differs from pinned build manifest")
-                if distribution == "source-cpu" and name in llama_records:
+                if distribution in PATCHED_BUILDS and name in llama_records:
                     expected = llama_records[name]
                     if len(data) != expected["bytes"] or digest != expected["sha256"]:
-                        errors.append(f"{name}: differs from patched CPU runtime manifest")
-                    if name in cpu.MARKERS and cpu.MARKERS[name] not in data:
+                        label = PATCHED_BUILDS[distribution][2]
+                        errors.append(f"{name}: differs from patched {label} runtime manifest")
+                    if distribution == "source-snapdragon" and name in snap.MARKERS:
+                        snap_payload[name] = (entry.filename, data)
+                    elif name in cpu.MARKERS and cpu.MARKERS[name] not in data:
                         errors.append(f"{name}: missing hot-expert debug support")
                 if name in mobi_names:
                     mobi.validate_library(name, data)
@@ -326,7 +340,7 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None, require_m
                         errors.append(f"{name}: differs from supplied source-build JNI original")
                     dynamic = elf_metadata(data)
                     record["needed"] = dynamic["needed"]
-                    dsp = bool(re.fullmatch(r"libggml-htp-v[0-9]+\.so", name))
+                    dsp = name.startswith("libggml-htp-")
                     if not dsp and dynamic.get("androidApi", 28) > 28:
                         errors.append(f"{name}: source runtime requires Android API above 28")
                     allowed = {"libc.so", "libgcc.so"} if dsp else (
@@ -350,6 +364,11 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None, require_m
             except (IndexError, ValueError, struct.error) as error:
                 errors.append(f"{name}: {error}")
             libraries.append(record)
+        if distribution == "source-snapdragon" and snap.MARKERS.keys() <= snap_payload.keys():
+            try:
+                snap.validate_markers(snap_payload)
+            except ValueError as error:
+                errors.append(str(error))
     return {"apk": str(apk), "bytes": apk.stat().st_size,
             "sha256": sha256_file(apk), "abis": abis,
             "llama_version": llama["version"], "llama_variant": variant,

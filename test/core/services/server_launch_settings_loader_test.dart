@@ -252,7 +252,7 @@ void main() {
     },
   );
 
-  test('stored llama.cpp OpenCL selection returns to CPU', () async {
+  test('restores llama.cpp OpenCL separately from MNN', () async {
     SharedPreferences.setMockInitialValues({
       ServerPrefsKeys.llamaCppBackend: 'opencl',
       ServerPrefsKeys.llamaCppGpuLayers: 32,
@@ -264,8 +264,8 @@ void main() {
       kvStorage: storage,
     ).load();
 
-    expect(settings.llamaCppBackend, LlamaCppBackend.cpu);
-    expect(await storage.getString(ServerPrefsKeys.llamaCppBackend), 'cpu');
+    expect(settings.llamaCppBackend, LlamaCppBackend.opencl);
+    expect(await storage.getString(ServerPrefsKeys.llamaCppBackend), 'opencl');
     expect(settings.llamaCppGpuLayers, 32);
     expect(settings.contextSize, 8192);
     expect(settings.mnnBackend, MnnBackend.opencl);

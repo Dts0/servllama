@@ -177,7 +177,7 @@ def verify_files(payload, spec):
     for name in sorted(spec["required"]):
         source_path, data = payload[name]
         metadata = elf_metadata(data)
-        dsp = name in DSP_NAMES
+        dsp = name in spec.get("dsp", DSP_NAMES)
         if metadata["machine"] != (164 if dsp else 183):
             raise ValueError(f"{name}: wrong ELF architecture")
         if not dsp and metadata.get("androidApi", spec["minSdk"]) > spec["minSdk"]:
@@ -224,9 +224,13 @@ def install_payload(payload, manifest, root):
     required = {record["name"] for record in records}
     jni = root / "android/app/src/main/jniLibs/arm64-v8a"
     jni.mkdir(parents=True, exist_ok=True)
+    # The unprefixed HTP slots belong to MobiInfer when it is installed.
+    reserved = DSP_NAMES if (jni / "libmobiinfer.so").exists() else set()
+    if required & reserved:
+        raise ValueError("Runtime would overwrite installed MobiInfer HTP libraries")
     # Remove only files owned by this runtime, never speech, MNN or app libraries.
     for path in jni.iterdir():
-        if runtime_library(path.name) and path.name not in required:
+        if runtime_library(path.name) and path.name not in required | reserved:
             path.unlink()
     for record in records:
         target = jni / record["name"]

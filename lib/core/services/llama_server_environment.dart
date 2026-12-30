@@ -1,6 +1,7 @@
 Map<String, String> llamaServerLibraryEnvironment(
   String nativeLibraryDir, {
   Map<String, String> overrides = const {},
+  bool cpuOnly = false,
 }) {
   return <String, String>{
     // Vendor dirs are appended so the backends can dlopen Qualcomm
@@ -12,5 +13,8 @@ Map<String, String> llamaServerLibraryEnvironment(
     // libraries when the Hexagon backend is used.
     'ADSP_LIBRARY_PATH': nativeLibraryDir,
     ...overrides,
+    // --device none controls offload, but the registry would still
+    // initialize accelerator drivers before parsing command-line flags.
+    if (cpuOnly) 'SERVLLAMA_CPU_ONLY': '1',
   };
 }

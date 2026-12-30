@@ -57,6 +57,21 @@ class MobiInferPackageTest(unittest.TestCase):
                 installed = root / "android/app/src/main/jniLibs/arm64-v8a"
                 self.assertEqual([p.name for p in installed.iterdir()], [item["name"]])
                 self.assertEqual((installed / item["name"]).read_bytes(), data)
+                kernels = [{"name": name} for name in mobi.STD_DSP_NAMES]
+                snap = {"distribution": "source-snapdragon", "libraries": kernels}
+                manifest.write_text(json.dumps(snap))
+                standard = installed / "libggml-htp-std-v81.so"
+                standard.write_bytes(b"unchanged")
+                mobi.install(archive, root)
+                self.assertEqual(standard.read_bytes(), b"unchanged")
+                self.assertEqual((installed / item["name"]).read_bytes(), data)
+                manifest.write_text(json.dumps({**snap, "libraries": kernels + [item]}))
+                with self.assertRaisesRegex(ValueError, "Overlapping"):
+                    mobi.install(archive, root)
+                manifest.write_text(json.dumps({**snap, "libraries": kernels[1:]}))
+                with self.assertRaisesRegex(ValueError, "Missing isolated"):
+                    mobi.install(archive, root)
+                manifest.write_text(json.dumps(snap))
                 item["sha256"] = "bad"
                 with self.assertRaisesRegex(ValueError, "differs"):
                     mobi.install(archive, root)

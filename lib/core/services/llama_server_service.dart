@@ -186,6 +186,7 @@ class LlamaServerService implements LlamaServerProcessService {
         environment: llamaServerLibraryEnvironment(
           nativeLibraryDir,
           overrides: environment,
+          cpuOnly: backend == LlamaCppBackend.cpu,
         ),
       );
 

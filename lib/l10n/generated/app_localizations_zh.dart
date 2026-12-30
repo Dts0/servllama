@@ -677,37 +677,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get llamaCppBackendCpu => 'CPU';
 
   @override
-  String get llamaCppBackendOpencl => 'GPU（OpenCL）';
+  String get llamaCppBackendOpencl => 'GPU（OpenCL，实验性）';
 
   @override
-  String get llamaCppBackendHexagon => 'Hexagon(实验性)';
+  String get llamaCppBackendHexagon => 'NPU（Hexagon，实验性）';
 
   @override
   String get llamaCppBackendCpuDescription => '完全在 CPU 上运行，兼容性最好。';
 
   @override
-  String get llamaCppBackendOpenclDescription => '通过 OpenCL 将层卸载到 Adreno GPU。';
+  String get llamaCppBackendOpenclDescription => '通过 OpenCL 将支持的计算交给 GPU。';
 
   @override
-  String get llamaCppBackendHexagonDescription => '支持骁龙 8 Gen 2 及以上NPU加速';
+  String get llamaCppBackendHexagonDescription => '通过 Hexagon 将支持的计算交给骁龙 NPU。';
 
   @override
   String get llamaCppBackendUnavailable => '此设备不可用。';
 
   @override
   String get llamaCppBackendProbeFailed =>
-      '无法检测 llama.cpp 后端。若没有其他可用加速器将使用 CPU。详细原因已记录到引擎日志。';
+      '检测失败。启动时若仍检测不到所选后端，将使用 CPU。详情见引擎日志。';
 
   @override
-  String get llamaCppBackendSavedUnavailable =>
-      '已保存的后端当前不可用，请在启动前改选其他后端，或使用自动。';
+  String get llamaCppBackendSavedUnavailable => '已保存的后端当前不可用。启动时若仍不可用，将使用 CPU。';
 
   @override
   String get llamaCppGpuLayers => '卸载层数';
 
   @override
   String get llamaCppGpuLayersDescription =>
-      '放到所选 GPU 或 NPU 上的层数。数值越大，加速器承担越多。';
+      '建议从少量层开始。0 表示不卸载模型层。IQ1_S 等量化格式的部分计算可能仍在 CPU 上执行，也可能加载失败。';
 
   @override
   String get serverConfigSectionLogging => '日志';

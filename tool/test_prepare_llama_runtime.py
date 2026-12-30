@@ -96,6 +96,19 @@ class RuntimeTest(unittest.TestCase):
         return bundle.audit(apk, speech_manifest, jni,
                             self.root / "assets/bin/llama_server_manifest.json")
 
+    def test_install_preserves_mobiinfer_kernels_and_rejects_collisions(self):
+        jni = self.root / "android/app/src/main/jniLibs/arm64-v8a"
+        jni.mkdir(parents=True)
+        (jni / "libmobiinfer.so").write_bytes(b"mobi")
+        kernel = jni / "libggml-htp-v81.so"
+        kernel.write_bytes(b"owned by MobiInfer")
+        self.prepare("cpu")
+        self.assertEqual(kernel.read_bytes(), b"owned by MobiInfer")
+        with self.assertRaisesRegex(ValueError, "overwrite installed MobiInfer"):
+            self.prepare("snapdragon")
+        self.assertEqual(kernel.read_bytes(), b"owned by MobiInfer")
+        self.assertFalse((jni / "libggml-opencl.so").exists())
+
     def test_checksum_mismatch_writes_nothing(self):
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             runtime.prepare(self.archive(), root=self.root)

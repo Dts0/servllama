@@ -4,6 +4,7 @@ Exercise the unchanged source packager and its legacy workflow manifest using
 synthetic ELF bytes. No native code is executed.
 """
 
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -14,7 +15,9 @@ from unittest.mock import patch
 import zipfile
 
 import build_llama_cpu as cpu
+import build_llama_snapdragon as snap
 import prepare_llama_runtime as runtime
+import prepare_mobiinfer as mobi
 import verify_android_bundle as bundle
 import test_prepare_llama_runtime as fixtures
 
@@ -67,7 +70,7 @@ class SourceRuntimeTest(unittest.TestCase):
                                  str(self.jni)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def make_source_apk(self, missing=(), mutate=None, extra=None):
+    def make_source_apk(self, missing=(), mutate=None, extra=None, require_mobiinfer=False):
         original = self.root / "test.apk"
         target = self.root / "source.apk"
         asset = "assets/flutter_assets/assets/bin/llama_server_manifest.json"
@@ -81,9 +84,12 @@ class SourceRuntimeTest(unittest.TestCase):
                 if name == mutate:
                     data += b"modified"
                 dest.writestr("lib/arm64-v8a/" + name, data)
-            if set(self.manifest) == {"version"} and bundle.JNI_BRIDGE not in missing:
+            jni = set(self.manifest) == {"version"} or self.manifest.get("distribution") == "source-snapdragon"
+            if jni and bundle.JNI_BRIDGE not in missing:
                 exports = set() if mutate == bundle.JNI_BRIDGE else bundle.JNI_EXPORTS
                 dest.writestr("lib/arm64-v8a/" + bundle.JNI_BRIDGE, jni_elf(exports))
+            if "libmobiinfer.so" in self.names:
+                dest.writestr("assets/flutter_assets/" + mobi.NOTICE, (mobi.ROOT / mobi.NOTICE).read_bytes())
             if extra:
                 dest.writestr("lib/arm64-v8a/" + extra, fixtures.elf())
             dest.writestr(asset, json.dumps(self.manifest))
@@ -91,7 +97,7 @@ class SourceRuntimeTest(unittest.TestCase):
         manifest_path.write_text(json.dumps(self.manifest))
         with patch.object(bundle, "ROOT", self.root):
             return bundle.audit(target, self.root / "speech.json", self.jni,
-                                manifest_path)
+                                manifest_path, require_mobiinfer=require_mobiinfer)
 
     def test_original_source_packager_and_manifest_are_accepted(self):
         report = self.make_source_apk()
@@ -177,6 +183,62 @@ class SourceRuntimeTest(unittest.TestCase):
         self.use_patched_cpu()
         result = self.make_source_apk(extra=bundle.JNI_BRIDGE)
         self.assertTrue(any("Unexpected JNI bridge" in error for error in result["errors"]))
+
+    def use_patched_snapdragon(self):
+        self.names = set(snap.SNAP_SPEC["required"])
+        payload = {"LICENSE": ("LICENSE", b"MIT test license\n")}
+        for name in self.names:
+            data = fixtures.elf(164 if name in snap.STD_DSP_NAMES else 183)
+            if name == "libllama-server-impl.so":
+                data = jni_elf(bundle.JNI_SERVER_EXPORTS)
+            payload[name] = (name, data + snap.MARKERS.get(name, b""))
+        self.manifest = snap.package(payload, self.root)
+        self.jni = self.root / "android/app/src/main/jniLibs/arm64-v8a"
+
+    def test_snapdragon_requires_both_accelerators_and_jni(self):
+        self.use_patched_snapdragon()
+        report = self.make_source_apk()
+        self.assertTrue(report["passed"], report["errors"])
+        self.assertEqual(report["llama_distribution"], "source-snapdragon")
+        self.assertEqual(report["runtime_min_sdk"], 28)
+        self.assertFalse(self.make_source_apk(require_mobiinfer=True)["passed"])
+        for name in (bundle.JNI_BRIDGE, "libggml-hexagon.so", "libggml-opencl.so", "libggml-htp-std-v81.so"):
+            with self.subTest(name=name):
+                self.assertFalse(self.make_source_apk(missing={name})["passed"])
+        self.assertFalse(self.make_source_apk(mutate=bundle.JNI_BRIDGE)["passed"])
+        self.manifest["artifact"]["unifiedPatchSha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "patched Snapdragon runtime provenance"):
+            self.make_source_apk()
+        with self.assertRaisesRegex(ValueError, "patched Snapdragon runtime manifest"):
+            bundle.runtime_distribution({"version": snap.SNAP_VERSION})
+
+    def test_snapdragon_rejects_shared_dsp_loader_even_with_matching_hash(self):
+        self.use_patched_snapdragon()
+        name = "libggml-hexagon.so"
+        library = self.jni / name
+        library.write_bytes(library.read_bytes() + b"libggml-htp-v")
+        record = next(r for r in self.manifest["libraries"] if r["name"] == name)
+        record.update(bytes=library.stat().st_size, sha256=runtime.sha256_file(library))
+        result = self.make_source_apk()
+        self.assertTrue(any("MobiInfer HTP" in error for error in result["errors"]))
+
+    def test_snapdragon_and_mobiinfer_kernels_are_audited_independently(self):
+        self.use_patched_snapdragon()
+        self.assertFalse(self.names & mobi.RECORDS.keys())
+        records = {}
+        for name, original in mobi.RECORDS.items():
+            data = fixtures.elf(164 if name in runtime.DSP_NAMES else 183) + b"MobiInfer"
+            records[name] = dict(original, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+            (self.jni / name).write_bytes(data)
+        self.names.update(records)
+        with patch.dict(mobi.RECORDS, records):
+            report = self.make_source_apk(require_mobiinfer=True)
+            self.assertTrue(report["passed"], report["errors"])
+            self.assertEqual(sum("mobiinfer" in r for r in report["libraries"]), len(records))
+            for name in ("libggml-htp-std-v81.so", "libggml-htp-v81.so", "libmobi_ggml-hexagon.so"):
+                with self.subTest(name=name):
+                    self.assertFalse(self.make_source_apk(missing={name}, require_mobiinfer=True)["passed"])
+                    self.assertFalse(self.make_source_apk(mutate=name, require_mobiinfer=True)["passed"])
 
     def test_source_audit_rejects_missing_opencl(self):
         report = self.make_source_apk(missing={"libggml-opencl.so"})

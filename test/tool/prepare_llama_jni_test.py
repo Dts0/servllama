@@ -71,6 +71,32 @@ class PrepareLlamaJniTest(unittest.TestCase):
             prepare_tool.prepare(self.source)
         self.assertEqual(self.server.read_bytes(), before)
 
+    def write_unified_patches(self):
+        for name, feature in [("0002-partial-preload", "preload"),
+                              ("0003-unified-snapdragon", "snapdragon")]:
+            patch = self.root / "patches/llama.cpp" / f"{name}.patch"
+            patch.write_text(f"diff --git a/{feature} b/{feature}\n"
+                             f"new file mode 100644\n--- /dev/null\n+++ b/{feature}\n"
+                             f"@@ -0,0 +1 @@\n+{feature}\n")
+
+    def test_unified_upgrades_jni_checkout_and_can_be_repeated(self):
+        self.write_unified_patches()
+        prepare_tool.prepare(self.source)
+        self.assertFalse((self.source / "snapdragon").exists())
+        for _ in range(2):
+            prepare_tool.prepare(self.source, unified=True)
+            self.assertIn("return 2", self.server.read_text())
+            for feature in ("preload", "snapdragon"):
+                self.assertEqual((self.source / feature).read_text(), feature + "\n")
+
+    def test_incompatible_unified_patch_does_not_partially_apply(self):
+        self.write_unified_patches()
+        (self.source / "snapdragon").write_text("other\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            prepare_tool.prepare(self.source, unified=True)
+        self.assertEqual(self.server.read_text(), self.original)
+        self.assertFalse((self.source / "preload").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

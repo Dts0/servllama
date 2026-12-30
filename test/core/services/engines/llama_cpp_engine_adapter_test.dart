@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:servllama/core/logging/app_logger.dart';
 import 'package:servllama/core/models/engine_runtime_state.dart';
 import 'package:servllama/core/models/model_descriptor.dart';
 import 'package:servllama/core/models/server_launch_settings.dart';
@@ -234,7 +235,80 @@ void main() {
       },
     );
 
-    test('unavailable accelerator keeps the existing CPU fallback', () async {
+    test(
+      'combined runtime keeps n-grams lazy across OpenCL and CPU launches',
+      () async {
+        final process = _FakeProcessService();
+        final probe = LlamaCppDeviceProbeService(
+          readManifest: () async =>
+              '{"distribution":"source-snapdragon","cpuCapabilities":["--preload-mib","--hot-experts"]}',
+          runner: () async => 'Available devices:\n  GPUOpenCL: Adreno 840',
+        );
+        final adapter = _adapter(
+          process: process,
+          control: _FakeControlClient(),
+          probe: probe,
+        );
+        const settings = ServerLaunchSettings(
+          llamaCppBackend: LlamaCppBackend.opencl,
+          preloadWithLazyNgram: true,
+          preloadBudgetMiB: 5120,
+          logLevel: ServerLogLevel.debug,
+        );
+        await adapter.start(
+          modelId: 'alpha',
+          settings: settings,
+          onPhase: (_) {},
+        );
+        expect(process.startBackends.single, LlamaCppBackend.opencl);
+        expect(process.nativeDispatch.single, isTrue);
+        final gpuArgs = process.startArguments.single;
+        expect(
+          gpuArgs,
+          containsAllInOrder([
+            '--load-mode',
+            'mmap',
+            '--lazy-mode',
+            'on',
+            '--override-tensor',
+            'per_layer_token_embd=CPU',
+            '--device',
+            'GPUOpenCL',
+            '-ngl',
+            '4',
+          ]),
+        );
+        expect(gpuArgs, isNot(contains('--preload-mib')));
+        expect(gpuArgs, isNot(contains('--hot-experts')));
+        await adapter.stop(onPhase: (_) {});
+
+        await adapter.start(
+          modelId: 'alpha',
+          settings: settings.copyWith(llamaCppBackend: LlamaCppBackend.cpu),
+          onPhase: (_) {},
+        );
+        expect(process.startBackends.last, LlamaCppBackend.cpu);
+        expect(
+          process.startArguments.last,
+          containsAllInOrder([
+            '--load-mode',
+            'mmap',
+            '--preload-mib',
+            '5120',
+            '--hot-experts',
+            '--lazy-mode',
+            'on',
+            '--override-tensor',
+            'per_layer_token_embd=CPU',
+            '--log-jsonl',
+            '--device',
+            'none',
+          ]),
+        );
+      },
+    );
+
+    test('unavailable accelerator logs the CPU fallback', () async {
       final process = _FakeProcessService();
       final adapter = _adapter(process: process, control: _FakeControlClient());
       await adapter.start(
@@ -245,6 +319,11 @@ void main() {
         onPhase: (_) {},
       );
       expect(process.startBackends, [LlamaCppBackend.cpu]);
+      final event = AppLogger.instance.entriesFor(LogChannel.engine).last;
+      expect(event.level, LogLevel.warning);
+      expect(event.message, contains('llama.backend_fallback'));
+      expect(event.message, contains('requested="hexagon"'));
+      expect(event.message, contains('backend="cpu"'));
       expect(
         process.startArguments.single,
         containsAllInOrder(['--device', 'none']),

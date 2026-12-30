@@ -7,7 +7,7 @@ existing llama.cpp GGUF library and CPU preload settings separate.
 
 ## Build
 
-Prepare the patched llama.cpp CPU server and the speech library as in
+Prepare the patched llama.cpp Snapdragon or CPU runtime and the speech library as in
 `.github/workflows/ci.yml`. Then run the following commands from the project
 root on Linux.
 
@@ -20,8 +20,8 @@ python tool/verify_android_bundle.py build/app/outputs/flutter-apk/app-release.a
 The preparation tool can also take a local path to the upstream release APK.
 It checks the pinned archive digest, copies only the listed ELF files and
 checks the original library bytes, architecture and dependency order. It
-never executes the upstream APK. Re-run it after rebuilding the CPU server
-because replacing the llama runtime also removes Hexagon libraries.
+never executes the upstream APK. The patched Snapdragon build loads its own
+`libggml-htp-std-v*.so` kernels. The installer rejects builds with conflicting DSP names.
 
 The native runtime comes from [MobiInfer Android v0.5.15](https://github.com/IPADS-SAI/Mobiinfer-Android/releases/tag/v0.5.15).
 Read the [license and notices](../../assets/licenses/mobiinfer.txt)

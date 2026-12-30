@@ -2,8 +2,76 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:servllama/core/logging/app_logger.dart';
 import 'package:servllama/core/services/llama_cpp_device_probe_service.dart';
+import 'package:servllama/core/services/llama_server_environment.dart';
 
 void main() {
+  const combinedManifest = '''
+  {
+    "distribution": "source-snapdragon",
+    "version": "v1.2.0",
+    "cpuCapabilities": ["--preload-mib", "--hot-experts"]
+  }
+  ''';
+
+  test('only the CPU launch skips accelerator driver initialization', () {
+    final cpu = llamaServerLibraryEnvironment(
+      '/lib',
+      cpuOnly: true,
+      overrides: {'OMP_NUM_THREADS': '4'},
+    );
+    expect(cpu['SERVLLAMA_CPU_ONLY'], '1');
+    expect(cpu['OMP_NUM_THREADS'], '4');
+    expect(llamaServerLibraryEnvironment('/lib')['SERVLLAMA_CPU_ONLY'], isNull);
+  });
+
+  test('combined runtime keeps CPU capabilities independent of JNI', () async {
+    var calls = 0;
+    final probe = LlamaCppDeviceProbeService(
+      readManifest: () async => combinedManifest,
+      cliRunner: (_) async => fail('CLI device listing would load drivers'),
+      runner: () async {
+        calls++;
+        return 'Available devices:\n  GPUOpenCL: Adreno 840\n  HTP0: Hexagon v81\n';
+      },
+    );
+    final cpu = await probe.probeCpu();
+    expect(cpu.supportsPartialPreload, isTrue);
+    expect(cpu.supportsHotExperts, isTrue);
+    expect(calls, 0);
+    final devices = await probe.probe();
+    expect(devices.useNativeRuntime, isTrue);
+    expect(devices.openclDeviceName, 'GPUOpenCL');
+    expect(devices.hexagonDeviceName, 'HTP0');
+    expect(devices.supportsPartialPreload, isTrue);
+    expect(devices.supportsHotExperts, isTrue);
+    await probe.probeCpu();
+    expect(await probe.probe(), same(devices));
+    expect(calls, 1);
+  });
+
+  test('failed JNI probe cannot disable verified CPU options', () async {
+    final probe = LlamaCppDeviceProbeService(
+      readManifest: () async => combinedManifest,
+      runner: () async => throw PlatformException(code: 'native_probe_failed'),
+    );
+    final devices = await probe.probe();
+    expect(devices.error, 'native_probe_failed');
+    expect(devices.hexagonAvailable, isFalse);
+    expect(devices.openclAvailable, isFalse);
+    expect(devices.supportsPartialPreload, isTrue);
+    expect(devices.supportsHotExperts, isTrue);
+  });
+
+  test('only verified manifest CPU flags are enabled', () async {
+    final probe = LlamaCppDeviceProbeService(
+      readManifest: () async =>
+          '{"distribution":"source-snapdragon","cpuCapabilities":["--preload-mib"]}',
+    );
+    final result = await probe.probeCpu();
+    expect(result.supportsPartialPreload, isTrue);
+    expect(result.supportsHotExperts, isFalse);
+  });
+
   test('patched CPU reads CLI capabilities without loading JNI', () async {
     int calls = 0;
     final probe = LlamaCppDeviceProbeService(

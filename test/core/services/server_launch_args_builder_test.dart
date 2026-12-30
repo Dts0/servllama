@@ -559,7 +559,7 @@ void main() {
           offloadBackend: LlamaCppBackend.opencl,
           offloadDeviceName: 'GPUOpenCL',
         ),
-        containsAllInOrder(<String>['--device', 'GPUOpenCL', '-ngl', '99']),
+        containsAllInOrder(<String>['--device', 'GPUOpenCL', '-ngl', '4']),
       );
       expect(
         builder.build(

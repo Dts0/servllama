@@ -10,13 +10,19 @@
 
 | 目标 | 准备命令或工作流 | 探测和执行 |
 |---|---|---|
-| `dev_gui` 测试 APK | `python tool/build_llama_cpu.py --jobs 4`，再运行 `python tool/prepare_mobiinfer.py` | llama.cpp 通过子进程探测和执行，MobiInfer 在单独的 `:mobiinfer` 服务中运行 |
+| `dev_gui` 测试 APK | `python tool/build_llama_snapdragon.py --jobs 4`，再运行 `python tool/prepare_mobiinfer.py` | CPU 子进程、OpenCL 和 Hexagon 的 `:llama` JNI 服务、独立的 `:mobiinfer` 服务 |
+| 仅 CPU 补丁包 | `python tool/build_llama_cpu.py --jobs 4` | 子进程探测和执行 |
 | Snapdragon JNI 源码包 | `.github/workflows/build-llama-server-android.yml` | 在 `:llama` 中探测，CPU 通过子进程执行，硬件加速经 JNI |
 | 官方预编译包 | `tool/prepare_llama_runtime.py` | 通过子进程探测和执行 |
 
-三种来源使用各自的清单和 ABI。Gradle 仅为只含版本号的 JNI 源码包编译桥接库。部分权重常驻、热门专家和命中率日志需要打过 `0002-partial-preload.patch` 的 CPU 包，JNI 源码包使用独立的 `0002-servllama-jni-server.patch`。两个补丁分别用于各自的构建流程。
+## dev_gui 测试包
 
-[MobiInfer 的 16 个运行库](../../native/mobiinfer/README.md)由 CI 单独校验，不能与含其他 Hexagon DSP 文件的 llama.cpp 发行包混用。更换发行包时请使用干净的构建目录，同时更新清单与库，保留语音和 MNN 所需文件。构建测试 APK 后，用 `python tool/verify_android_bundle.py <apk> --require-mobiinfer` 检查两组运行库。
+在 Linux x86_64 上准备 Docker、Git 和 Python 3。构建脚本检出固定的 llama.cpp v1.2.0 源码，在主机应用补丁，用锁定摘要的 Snapdragon Toolchain v0.8 容器离线编译。原生构建仅挂载临时源码目录。语音依赖和完整打包流程见 [CI 工作流](../../.github/workflows/ci.yml)。
+
+- `0002-servllama-jni-server.patch` 提供 JNI 服务接口，`0002-partial-preload.patch` 保留部分权重预加载和热门专家统计。一起编译可保持模型参数布局一致。CPU 子进程设置 `SERVLLAMA_CPU_ONLY=1`，跳过厂商驱动加载。
+- `0003-unified-snapdragon.patch` 将标准版 DSP 文件及其加载路径改为 `libggml-htp-std-v*.so`，保留 [MobiInfer 的 16 个原始运行库](../../native/mobiinfer/README.md)。标准版包含 v73、v75、v79、v81 和 v85。无法确认支持的 DSP 时跳过 Hexagon 探测结果。
+- Gradle 为 `source-snapdragon` 和只有版本号的 JNI 源码包编译桥接库。测试包清单记录补丁哈希、工具链、CPU 功能及 21 个文件的摘要。测试包和仅 CPU 补丁包可与 MobiInfer 共存，其他来源需使用独立构建目录。
+- 打包后执行 `python tool/verify_android_bundle.py <apk> --require-mobiinfer`，验证 JNI 导出、两套 DSP 库、预加载功能、依赖和架构。硬件支持情况仍需真机检查。
 
 ## JNI 源码包的 CI 构建与导入
 
