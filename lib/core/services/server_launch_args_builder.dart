@@ -30,6 +30,7 @@ class ServerLaunchArgsBuilder {
     String? mmprojPath,
     LlamaCppBackend offloadBackend = LlamaCppBackend.cpu,
     String? offloadDeviceName,
+    bool supportsPartialPreload = false,
   }) {
     final args = <String>[
       '--host',
@@ -70,13 +71,25 @@ class ServerLaunchArgsBuilder {
         ..add('--mmproj')
         ..add(mmprojPath);
     }
-    // Lazy tensors can be mapped independently of the main weights.
+    final budget = settings.preloadWithLazyNgram
+        ? ServerLaunchSettings.normalizePreloadBudgetMiB(
+            settings.preloadBudgetMiB,
+          )
+        : 0;
+    // A preference can outlive the patched runtime. Keep mmap + lazy
+    // reads on stock builds without passing an unsupported flag.
+    final partial = budget > 0 &&
+        supportsPartialPreload &&
+        offloadBackend == LlamaCppBackend.cpu;
+    // A budget keeps the unselected weights mapped. Only full preload
+    // disables weight mapping, and both modes keep the n-gram table lazy.
     if (settings.preloadWithLazyNgram ||
         (settings.useMmap && settings.lazyMode == LlamaLazyMode.on)) {
       // Keep the n-gram table file-backed even when layers run on a device.
       args.addAll([
         '--load-mode',
-        settings.preloadWithLazyNgram ? 'none' : 'mmap',
+        settings.preloadWithLazyNgram && budget == 0 ? 'none' : 'mmap',
+        if (partial) ...['--preload-mib', '$budget'],
         '--lazy-mode',
         'on',
         '--override-tensor',

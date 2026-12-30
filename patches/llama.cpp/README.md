@@ -93,12 +93,46 @@ for inference, and storage latency can limit generation speed. Confirm a real
 model load and generation on the target device before judging compatibility
 or performance.
 
-The experimental preload switch uses
+With **All main weights** selected, the experimental preload switch uses
 `--load-mode none --lazy-mode on --override-tensor per_layer_token_embd=CPU`.
 The [loader](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/src/llama-model-loader.cpp)
 can map lazy tensors independently. On CPU the main weights occupy an allocated
 buffer while the Qwen4 n-gram table remains file-backed. This does not require
 `mlock` and cannot prevent Android from swapping or killing the process.
+
+## Partial weight preloading
+
+On Linux with `ANDROID_HOME` set, install NDK 27.0.12077973 and SDK CMake
+3.22.1. Run `python tool/build_llama_cpu.py --jobs 4` before building the APK.
+This downloads commit `7b923e60af99239b876f33c192b736623ab573cf`, applies
+[`0002-partial-preload.patch`](0002-partial-preload.patch), and installs the
+ARM64 CPU server and its libraries, license and manifest together. Keep the set
+together because the patch changes the model parameter structure. The manifest
+identifies this as `v1.2.0+partial-preload` and records the patch hash. This
+local HTTP build omits RPC, TLS and the embedded upstream web app.
+
+For a 5 GiB budget, use `--device none --load-mode mmap --preload-mib 5120
+--lazy-mode on --override-tensor per_layer_token_embd=CPU`. The app exposes
+512 to 24576 MiB in 512 MiB steps. Omitting the flag or passing zero disables
+partial allocation. The patched server advertises support on `--list-devices`.
+On stock builds, a saved partial budget falls back to mmap with lazy n-grams.
+Existing full preload and normal mmap paths are unchanged.
+
+The loader skips whole-file prefetch and CPU repacking in this mode. It reserves
+one aligned CPU buffer for complete tensors, prioritizing dense and shared
+weights, then routed expert banks, then the standalone input embedding.
+Tensors that do not fit stay mapped. Lazy tensors have a separate context and
+never count toward the budget. Selection is static at load time. Qwen4 can
+still prefetch n-gram rows based on token IDs. There is no prediction of future
+expert routes.
+
+To verify on a CPU host, apply the patch to the pinned checkout, build the
+`llama-server` target and load the first Qwen4 GGUF shard with the flags above
+and `--log-verbosity 5`. Check the `preload budget` line for the selected MiB,
+the `CPU` and `CPU_Mapped` buffers, and `per_layer_token_embd.weight ... lazy
+read enabled`. Generate a short response, then repeat with a different budget.
+The anonymous weight allocation should change while the n-gram table stays
+mapped. Total RSS also includes mapped pages and inference buffers.
 
 ## Optional official llama.cpp v1.2.0 prebuilts
 

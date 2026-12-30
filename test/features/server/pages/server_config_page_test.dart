@@ -173,7 +173,9 @@ void main() {
       final config = ServerConfigProvider(
         kvStorage: KvStorage(),
         llamaCppDeviceProbeService: LlamaCppDeviceProbeService(
-          resultOverride: () => LlamaCppDeviceProbeResult.cpuOnly,
+          resultOverride: () => parseLlamaCppListDevices(
+            'ServLlama: --preload-mib\nAvailable devices:\n  (none)',
+          ),
         ),
       );
       final runtime = EngineRuntimeProvider(
@@ -214,6 +216,8 @@ void main() {
       expect(control, findsOneWidget);
       expect(config.lazyMode, LlamaLazyMode.on);
 
+      final budget = find.byKey(const Key('llama_cpp_preload_budget'));
+      expect(budget, findsNothing);
       final preload = find.text('主体载入内存，n-gram 按需读取（实验）');
       await tester.ensureVisible(preload);
       await tester.pumpAndSettle();
@@ -222,9 +226,25 @@ void main() {
       expect(config.preloadWithLazyNgram, isTrue);
       expect(mmap, findsNothing);
       expect(control, findsNothing);
+      expect(find.text('全部主体权重'), findsOneWidget);
+      await tester.ensureVisible(budget);
+      await tester.pumpAndSettle();
+      await tester.tap(budget);
+      await tester.pumpAndSettle();
+      final fiveGiB = find.text('5 GiB').last;
+      await tester.ensureVisible(fiveGiB);
+      await tester.pumpAndSettle();
+      await tester.tap(fiveGiB);
+      await tester.pumpAndSettle();
+      expect(config.preloadBudgetMiB, 5120);
+      expect(await KvStorage().getInt(ServerPrefsKeys.preloadBudgetMiB), 5120);
+      await tester.ensureVisible(preload);
+      await tester.pumpAndSettle();
       await tester.tap(preload);
       await tester.pumpAndSettle();
       expect(config.preloadWithLazyNgram, isFalse);
+      expect(budget, findsNothing);
+      expect(config.preloadBudgetMiB, 5120);
       expect(mmap, findsOneWidget);
       expect(control, findsOneWidget);
       expect(config.lazyMode, LlamaLazyMode.on);
@@ -348,6 +368,7 @@ void main() {
       expect(find.text('推理后端'), findsNothing);
       expect(find.text('推理参数'), findsNothing);
       expect(find.text('上下文长度'), findsNothing);
+      expect(find.text('主体载入内存，n-gram 按需读取（实验）'), findsNothing);
     });
 
     testWidgets('removes fixed action bar and saves port changes immediately', (
@@ -419,6 +440,8 @@ void main() {
         ServerPrefsKeys.listenMode: ServerListenMode.allInterfaces.name,
         ServerPrefsKeys.port: 9000,
         ServerPrefsKeys.apiKey: 'secret',
+        ServerPrefsKeys.preloadWithLazyNgram: true,
+        ServerPrefsKeys.preloadBudgetMiB: 6144,
       });
 
       final kvStorage = KvStorage();
@@ -483,6 +506,7 @@ void main() {
       expect(configProvider.listenMode, ServerListenMode.allInterfaces);
       expect(configProvider.port, 9000);
       expect(await kvStorage.getInt(ServerPrefsKeys.port), 9000);
+      expect(configProvider.preloadBudgetMiB, 6144);
 
       await tester.ensureVisible(restoreDefaultTile);
       await tester.tap(restoreDefaultTile);
@@ -493,6 +517,9 @@ void main() {
       expect(configProvider.listenMode, ServerListenMode.localhost);
       expect(configProvider.port, ServerLaunchSettings.defaultPort);
       expect(configProvider.apiKey, isEmpty);
+      expect(configProvider.preloadWithLazyNgram, isFalse);
+      expect(configProvider.preloadBudgetMiB, 0);
+      expect(await kvStorage.getInt(ServerPrefsKeys.preloadBudgetMiB), 0);
       expect(configProvider.cpuThreads, ServerLaunchSettings.defaultCpuThreads);
       expect(
         configProvider.parallelSlots,

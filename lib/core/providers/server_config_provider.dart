@@ -66,6 +66,7 @@ class ServerConfigProvider extends ChangeNotifier {
   FlashAttentionMode get flashAttentionMode => _settings.flashAttentionMode;
   LlamaLazyMode get lazyMode => _settings.lazyMode;
   bool get preloadWithLazyNgram => _settings.preloadWithLazyNgram;
+  int get preloadBudgetMiB => _settings.preloadBudgetMiB;
   bool get useMmap => _settings.useMmap;
   bool get logEnabled => _settings.logEnabled;
   ServerLogLevel get logLevel => _settings.logLevel;
@@ -232,6 +233,14 @@ class ServerConfigProvider extends ChangeNotifier {
 
   Future<void> updatePreloadWithLazyNgram(bool value) {
     return _apply(_settings.copyWith(preloadWithLazyNgram: value));
+  }
+
+  Future<void> updatePreloadBudgetMiB(int value) {
+    return _apply(
+      _settings.copyWith(
+        preloadBudgetMiB: ServerLaunchSettings.normalizePreloadBudgetMiB(value),
+      ),
+    );
   }
 
   Future<void> updateUseMmap(bool value) {
@@ -457,6 +466,7 @@ class ServerConfigProvider extends ChangeNotifier {
         a.imageMaxTokens == b.imageMaxTokens &&
         a.flashAttentionMode == b.flashAttentionMode &&
         a.preloadWithLazyNgram == b.preloadWithLazyNgram &&
+        a.preloadBudgetMiB == b.preloadBudgetMiB &&
         a.useMmap == b.useMmap &&
         a.lazyMode == b.lazyMode &&
         a.logEnabled == b.logEnabled &&

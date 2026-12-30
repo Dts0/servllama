@@ -6182,8 +6182,38 @@ abstract class AppLocalizations {
   /// No description provided for @serverConfigPreloadWithLazyNgramSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'On reload, the main weights load without mmap. Qwen4’s n-gram table stays file-backed. Android may stop the server if RAM runs low. Turn off to restore your previous settings.'**
+  /// **'Preload some or all main weights on the next model load. Qwen4’s n-gram table stays file-backed. Android may stop the server if RAM runs low.'**
   String get serverConfigPreloadWithLazyNgramSubtitle;
+
+  /// No description provided for @serverConfigPreloadFullSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'On reload, the main weights load without mmap. Qwen4’s n-gram table stays file-backed. Android may stop the server if RAM runs low.'**
+  String get serverConfigPreloadFullSubtitle;
+
+  /// No description provided for @serverConfigPreloadUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Partial preload is unavailable in this runtime. When enabled, main weights use mmap and n-grams load on demand. The saved budget is preserved.'**
+  String get serverConfigPreloadUnavailable;
+
+  /// No description provided for @serverConfigPreloadBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'Weight preload budget'**
+  String get serverConfigPreloadBudget;
+
+  /// No description provided for @serverConfigPreloadAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All main weights'**
+  String get serverConfigPreloadAll;
+
+  /// No description provided for @serverConfigPreloadBudgetDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Partial preloading requires CPU. Remaining weights use mmap. The budget covers preloaded weights only. It neither limits total memory use nor locks pages in RAM.'**
+  String get serverConfigPreloadBudgetDescription;
 }
 
 class _AppLocalizationsDelegate

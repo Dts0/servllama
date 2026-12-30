@@ -1,0 +1,213 @@
+diff --git a/common/arg.cpp b/common/arg.cpp
+index 84c4138..15eb727 100644
+--- a/common/arg.cpp
++++ b/common/arg.cpp
+@@ -1178,6 +1178,7 @@ void common_print_available_devices() {
+             devices.push_back(dev);
+         }
+     }
++    printf("ServLlama: --preload-mib\n");
+     printf("Available devices:\n");
+
+     if (devices.empty()) {
+@@ -2706,6 +2707,16 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
+             else { throw std::invalid_argument("invalid value"); }
+         }
+     ).set_env("LLAMA_ARG_LAZY_MODE"));
++    add_opt(common_arg(
++        {"--preload-mib"}, "N",
++        "preload up to N MiB of CPU weights, leaving the remainder mapped (requires --load-mode mmap --device none)",
++        [](common_params & params, int value) {
++            if (value < 0 || value > 24576) {
++                throw std::invalid_argument("preload budget must be between 0 and 24576 MiB");
++            }
++            params.preload_mib = value;
++        }
++    ));
+     add_opt(common_arg(
+         {"--numa"}, "TYPE",
+         "attempt optimizations that help on some NUMA systems\n"
+diff --git a/common/common.cpp b/common/common.cpp
+index 5cd1fcb..a158710 100644
+--- a/common/common.cpp
++++ b/common/common.cpp
+@@ -1705,6 +1705,7 @@ struct llama_model_params common_model_params_to_llama(common_params & params) {
+     mparams.split_mode      = params.split_mode;
+     mparams.load_mode       = params.load_mode;
+     mparams.lazy_mode = params.lazy_mode;
++    mparams.preload_mib = params.preload_mib;
+     mparams.tensor_split    = params.tensor_split;
+     mparams.check_tensors   = params.check_tensors;
+     mparams.use_extra_bufts = !params.no_extra_bufts;
+diff --git a/common/common.h b/common/common.h
+index 84b507d..9097469 100644
+--- a/common/common.h
++++ b/common/common.h
+@@ -518,6 +518,7 @@ struct common_params {
+     enum llama_load_mode  load_mode  = LLAMA_LOAD_MODE_AUTO; // how to load the model
+
+     enum llama_lazy_mode lazy_mode = LLAMA_LAZY_MODE_AUTO; // on-demand reading of tensors marked by the arch
++    uint32_t preload_mib = 0; // ServLlama CPU weight budget, excluding lazy tensors
+
+     common_cpu_params cpuparams;
+     common_cpu_params cpuparams_batch;
+diff --git a/include/llama.h b/include/llama.h
+index 3fb2bb3..ca4f895 100644
+--- a/include/llama.h
++++ b/include/llama.h
+@@ -341,6 +341,7 @@ extern "C" {
+         enum llama_load_mode  load_mode;  // how to load the model
+
+         enum llama_lazy_mode lazy_mode; // on-demand reading of tensors marked by the arch
++        uint32_t preload_mib; // ServLlama CPU weight budget for mmap (0 = disabled)
+
+         // the GPU that is used for the entire model when split_mode is LLAMA_SPLIT_MODE_NONE
+         int32_t main_gpu;
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index d076412..e0acb33 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1684,6 +1684,9 @@ std::vector<llama_model_loader::mapping_range> llama_model_loader::get_mapping_r
+         if (!weight || weight->idx != idx) {
+             continue;
+         }
++        if (preload_buffer && tensor->buffer == preload_buffer) {
++            continue;
++        }
+         own.insert(weight);
+         own_ranges.push_back({ weight->offs, weight->offs + ggml_nbytes(tensor) });
+     }
+@@ -1881,7 +1884,10 @@ bool llama_model_loader::load_all_data(
+
+         size_t n_size = ggml_nbytes(cur);
+
+-        const bool from_mapping = use_mmap || lazy.has(cur);
++        // Read directly into the CPU allocation. Faulting a second mapped
++        // copy into the process during loading would defeat the RAM budget.
++        const bool preloaded = preload_buffer && cur->buffer == preload_buffer;
++        const bool from_mapping = (use_mmap && !preloaded) || lazy.has(cur);
+
+         if (from_mapping) {
+             const auto & mapping = mappings.at(weight->idx);
+diff --git a/src/llama-model-loader.h b/src/llama-model-loader.h
+index e2db739..d18cc3a 100644
+--- a/src/llama-model-loader.h
++++ b/src/llama-model-loader.h
+@@ -78,6 +78,7 @@ struct llama_model_loader {
+     size_t   n_bytes    = 0;
+
+     bool use_mmap = false;
++    ggml_backend_buffer_t preload_buffer = nullptr; // owned by the model
+     bool use_direct_io = false;
+     bool check_tensors;
+     bool no_alloc;
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index 0cc4421..1a957f1 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -1862,6 +1862,55 @@ void llama_model_base::load_prec_policy(llama_model_loader & ml) {
+     prec_policy.load(ml, *this);
+ }
+
++// ServLlama CPU mode. Bind selected tensors to a single model-owned buffer
++// before mapping the rest. The lazy context is never passed to this function.
++static ggml_backend_buffer_ptr preload_cpu_weights(ggml_context * ctx, uint32_t mib, const ggml_tensor * output) {
++    auto * buft = ggml_backend_cpu_buffer_type();
++    const size_t alignment = ggml_backend_buft_get_alignment(buft);
++    const size_t limit = size_t(mib) * 1024 * 1024;
++
++    // Prefer dense/shared weights. Routed expert banks are sparse, and a
++    // standalone input embedding is only gathered a few rows at a time.
++    auto priority = [output](const ggml_tensor * t) {
++        if (t != output && strcmp(t->name, "token_embd.weight") == 0) {
++            return 2;
++        }
++        return strstr(t->name, "_exps.") ? 1 : 0;
++    };
++
++    size_t used = 0;
++    std::vector<ggml_tensor *> selected;
++    for (int pass = 0; pass < 3; ++pass) {
++        for (auto * t = ggml_get_first_tensor(ctx); t; t = ggml_get_next_tensor(ctx, t)) {
++            if (priority(t) != pass || t->view_src || t->data) {
++                continue;
++            }
++            const size_t bytes = GGML_PAD(ggml_backend_buft_get_alloc_size(buft, t), alignment);
++            if (bytes <= limit - used) {
++                selected.push_back(t);
++                used += bytes;
++            }
++        }
++    }
++
++    LLAMA_LOG_INFO("%s: preload budget = %u MiB, selected %.2f MiB in %zu CPU tensors (excluding lazy tensors)\n",
++            __func__, mib, used / 1048576.0, selected.size());
++    if (selected.empty()) {
++        return nullptr;
++    }
++    ggml_backend_buffer_ptr buf(ggml_backend_buft_alloc_buffer(buft, used));
++    if (!buf) {
++        throw std::runtime_error("unable to allocate CPU preload buffer, reduce the preload budget");
++    }
++    auto alloc = ggml_tallocr_new(buf.get());
++    for (auto * t : selected) {
++        if (ggml_tallocr_alloc(&alloc, t) != GGML_STATUS_SUCCESS) {
++            throw std::runtime_error("failed to allocate a preloaded CPU tensor");
++        }
++    }
++    return buf;
++}
++
+ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+     const auto & split_mode   = params.split_mode;
+     const bool use_mlock      = params.load_mode == LLAMA_LOAD_MODE_MLOCK || params.load_mode == LLAMA_LOAD_MODE_MMAP_MLOCK;
+@@ -1905,7 +1954,12 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+         __func__, load_mode_name);
+
+     // build a list of buffer types for the CPU and GPU devices
+-    pimpl->cpu_buft_list = make_cpu_buft_list(devices, params.use_extra_bufts, params.no_host);
++    const bool partial = params.preload_mib != 0;
++    if (partial && !ml.no_alloc && (!ml.use_mmap || use_mlock || !devices.empty())) {
++        throw std::runtime_error("--preload-mib requires --load-mode mmap --device none");
++    }
++    // Repacked weights require a separate resident copy outside the budget.
++    pimpl->cpu_buft_list = make_cpu_buft_list(devices, params.use_extra_bufts && !partial, params.no_host);
+     for (const auto & dev : devices) {
+         buft_list_t buft_list = make_gpu_buft_list(dev.dev, split_mode, tensor_split);
+         // add CPU buffer types as a fallback
+@@ -2029,7 +2083,8 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+
+     load_prec_policy(ml);
+
+-    ml.init_mappings(true, use_mlock ? &pimpl->mlock_mmaps : nullptr);
++    // Do not MAP_POPULATE the entire GGUF when only a subset should be resident.
++    ml.init_mappings(!partial, use_mlock ? &pimpl->mlock_mmaps : nullptr);
+     pimpl->mappings.reserve(ml.mappings.size());
+
+     // create the backend buffers
+@@ -2069,6 +2124,17 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+         // a lazy context is mapped whatever the load mode, but the memory-fit pass maps nothing
+         const bool is_lazy_mapped = ctx_key.lazy && !ml.no_alloc;
+
++        if (partial && !ml.no_alloc && !ctx_key.lazy) {
++            if (buft != ggml_backend_cpu_buffer_type() || !buffer_from_host_ptr_supported || !is_default_buft) {
++                throw std::runtime_error("partial preload requires mmap-capable CPU weights");
++            }
++            auto preload = preload_cpu_weights(ctx, params.preload_mib, output);
++            if (preload) {
++                ml.preload_buffer = preload.get();
++                bufs.emplace_back(std::move(preload));
++            }
++        }
++
+         if ((ml.use_mmap || is_lazy_mapped) && use_mmap_buffer && buffer_from_host_ptr_supported && is_default_buft) {
+             GGML_ASSERT(!ml.no_alloc);
+             const size_t max_size = ggml_get_max_tensor_size(ctx);
+@@ -3718,6 +3784,7 @@ llama_model_params llama_model_default_params() {
+         /*.split_mode                  =*/ LLAMA_SPLIT_MODE_LAYER,
+         /*.load_mode                   =*/ LLAMA_LOAD_MODE_AUTO,
+         /*.lazy_mode                   =*/ LLAMA_LAZY_MODE_AUTO,
++        /*.preload_mib                 =*/ 0,
+         /*.main_gpu                    =*/ 0,
+         /*.tensor_split                =*/ nullptr,
+         /*.progress_callback           =*/ nullptr,

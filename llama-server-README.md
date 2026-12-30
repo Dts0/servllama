@@ -73,7 +73,7 @@ For the ful list of features, please refer to [server's changelog](https://githu
 | `-ctv, --cache-type-v TYPE` | KV cache data type for V<br/>allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1<br/>(default: f16)<br/>(env: LLAMA_ARG_CACHE_TYPE_V) |
 | `-dt, --defrag-thold N` | KV cache defragmentation threshold (DEPRECATED)<br/>(env: LLAMA_ARG_DEFRAG_THOLD) |
 | `-lm, --load-mode MODE` | Model loading mode. Choose `auto` (default), `none`, `mmap`, `mlock`, `mmap+mlock` or `dio`. |
-| `-lzm, --lazy-mode MODE` | Read rows of supported tensors from storage as needed. Use `auto` (default, above 4 GiB), `on` or `off`. For Qwen4, ServLlama pairs `on` with `--override-tensor per_layer_token_embd=CPU` and uses `--load-mode mmap` by default or `--load-mode none` when preloading the main weights. |
+| `-lzm, --lazy-mode MODE` | Read rows of supported tensors from storage as needed. Use `auto` (default, above 4 GiB), `on` or `off`. For Qwen4, ServLlama pairs `on` with `--override-tensor per_layer_token_embd=CPU` and uses `--load-mode mmap` by default or `--load-mode none` for full preload. |
 | `--numa TYPE` | attempt optimizations that help on some NUMA systems<br/>- distribute: spread execution evenly over all nodes<br/>- isolate: only spawn threads on CPUs on the node that execution started on<br/>- numactl: use the CPU map provided by numactl<br/>if run without this previously, it is recommended to drop the system page cache before using this<br/>see https://github.com/ggml-org/llama.cpp/issues/1437<br/>(env: LLAMA_ARG_NUMA) |
 | `-dev, --device <dev1,dev2,..>` | comma-separated list of devices to use for offloading (none = don't offload)<br/>use --list-devices to see a list of available devices<br/>(env: LLAMA_ARG_DEVICE) |
 | `--list-devices` | print list of available devices and exit |
@@ -240,6 +240,8 @@ For the ful list of features, please refer to [server's changelog](https://githu
 <!-- HELP_END -->
 
 Note: If both command line argument and environment variable are both set for the same param, the argument will take precedence over env var.
+
+The patched ServLlama CPU build also accepts `--preload-mib N` for a partial CPU preload. For example, `--device none --load-mode mmap --preload-mib 5120 --lazy-mode on --override-tensor per_layer_token_embd=CPU` preloads at most 5 GiB of main weights. Omit the custom flag when using stock llama.cpp. See [the native build notes](patches/llama.cpp/README.md#partial-weight-preloading).
 
 In llama.cpp v1.2.0, use `LLAMA_ARG_LOAD_MODE` and `LLAMA_ARG_LAZY_MODE` for the corresponding loading options. To avoid mapping both regular and lazy tensors, use `--load-mode none --lazy-mode off`.
 

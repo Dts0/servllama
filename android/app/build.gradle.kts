@@ -22,20 +22,21 @@ val llamaRuntime = JsonSlurper().parse(llamaRuntimeManifest) as Map<*, *>
 // Do not downgrade an incomplete official manifest to this legacy source route.
 val llamaSourceRuntime = llamaRuntime.keys == setOf("version") &&
     (llamaRuntime["version"] as? String)?.isNotBlank() == true
+val llamaPatchedCpu = llamaRuntime["distribution"] == "source-cpu"
 val llamaMinSdk = if (llamaSourceRuntime) 28 else {
-    check(llamaRuntime["distribution"] == null || llamaRuntime["distribution"] == "official") {
+    check(llamaPatchedCpu || llamaRuntime["distribution"] == null || llamaRuntime["distribution"] == "official") {
         "Unknown llama runtime distribution; use the source workflow or official preparation tool."
     }
     val requiredFields = setOf("schemaVersion", "version", "variant", "source", "artifact",
         "abi", "minSdk", "backends", "externalDependencies", "license", "libraries")
     check(llamaRuntime.keys.containsAll(requiredFields) && llamaRuntime["schemaVersion"] == 1 &&
         listOf("source", "artifact", "license").all { llamaRuntime[it] is Map<*, *> } &&
-        llamaRuntime["libraries"] is List<*>) { "Incomplete official llama runtime manifest" }
+        llamaRuntime["libraries"] is List<*>) { "Incomplete llama runtime manifest" }
     val variant = llamaRuntime["variant"] as? String
-    check(variant == "cpu" || variant == "snapdragon") { "Invalid official llama runtime variant" }
+    check(variant == "cpu" || variant == "snapdragon") { "Invalid llama runtime variant" }
     val expectedApi = if (variant == "cpu") 28 else 34
     check((llamaRuntime["minSdk"] as? Number)?.toInt() == expectedApi) {
-        "Official llama runtime minimum SDK does not match its variant"
+        "llama runtime minimum SDK does not match its variant"
     }
     expectedApi
 }
@@ -151,6 +152,8 @@ tasks.named("preBuild").configure { dependsOn(verifySpeechNative) }
 
 val verifyLlamaNative by tasks.registering {
     val directory = file("src/main/jniLibs/arm64-v8a")
+    val preloadPatch = rootProject.file("../patches/llama.cpp/0002-partial-preload.patch")
+    if (llamaPatchedCpu) inputs.file(preloadPatch)
     inputs.file(llamaRuntimeManifest)
     inputs.dir(directory)
     doLast {
@@ -185,20 +188,31 @@ val verifyLlamaNative by tasks.registering {
             }
         } else {
             val variant = metadata["variant"] as String
-            val source = metadata["source"] as? Map<*, *> ?: error("Missing official source provenance")
-            val artifact = metadata["artifact"] as? Map<*, *> ?: error("Missing official artifact provenance")
+            val source = metadata["source"] as? Map<*, *> ?: error("Missing source provenance")
+            val artifact = metadata["artifact"] as? Map<*, *> ?: error("Missing artifact provenance")
             val archiveHash = if (variant == "cpu") {
                 "a0c7515f835dcc79ee53e67d4153fe90c7737539ef4d77ecacbe7ed3233f8c84"
             } else {
                 "dcce19413c25b302410848bd38c3ca2af44839f4fb72933778870e914fdd83af"
             }
-            check(metadata["version"] == "v1.2.0" && metadata["abi"] == "arm64-v8a" &&
-                source["tag"] == "v1.2.0" && source["buildTag"] == "b13368" &&
-                source["commit"] == "7b923e60af99239b876f33c192b736623ab573cf" &&
-                artifact["sha256"] == archiveHash && artifact["unmodified"] == true) {
-                "Official llama runtime provenance does not match the pinned release"
+            check(metadata["abi"] == "arm64-v8a" && source["tag"] == "v1.2.0" &&
+                source["commit"] == "7b923e60af99239b876f33c192b736623ab573cf") {
+                "llama runtime source does not match the pinned revision"
             }
-            val common = core - setOf("libggml-opencl.so", "libggml-hexagon.so") + "libggml-rpc.so"
+            if (llamaPatchedCpu) {
+                val patchHash = MessageDigest.getInstance("SHA-256").digest(preloadPatch.readBytes())
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                check(variant == "cpu" && metadata["version"] == "v1.2.0+partial-preload" &&
+                    artifact["patch"] == preloadPatch.name && artifact["sha256"] == patchHash &&
+                    artifact["unmodified"] == false) { "Rebuild the patched llama CPU runtime" }
+            } else {
+                check(metadata["version"] == "v1.2.0" && source["buildTag"] == "b13368" &&
+                    artifact["sha256"] == archiveHash && artifact["unmodified"] == true) {
+                    "Official llama runtime provenance does not match the pinned release"
+                }
+            }
+            val common = core - setOf("libggml-opencl.so", "libggml-hexagon.so") +
+                (if (llamaPatchedCpu) emptySet<String>() else setOf("libggml-rpc.so"))
             val required = if (variant == "cpu") {
                 common + listOf("8.0_1", "8.2_1", "8.2_2", "8.6_1", "9.0_1", "9.2_1", "9.2_2")
                     .map { "libggml-cpu-android_armv$it.so" }
@@ -206,10 +220,10 @@ val verifyLlamaNative by tasks.registering {
                 common + setOf("libggml-cpu.so", "libggml-opencl.so", "libggml-hexagon.so") +
                     setOf(73, 75, 79, 81, 85).map { "libggml-htp-v$it.so" }
             }
-            val libraries = metadata["libraries"] as? List<*> ?: error("Missing official native hashes")
-            val records = libraries.map { it as? Map<*, *> ?: error("Invalid official native record") }
+            val libraries = metadata["libraries"] as? List<*> ?: error("Missing native hashes")
+            val records = libraries.map { it as? Map<*, *> ?: error("Invalid native record") }
             check(records.map { it["name"] }.toSet() == required && records.size == required.size &&
-                runtimeNames == required) { "Missing or mixed official llama runtime libraries" }
+                runtimeNames == required) { "Missing or mixed llama runtime libraries" }
             records.forEach { record ->
                 val name = record["name"] as String
                 val library = directory.resolve(name)
@@ -224,7 +238,7 @@ val verifyLlamaNative by tasks.registering {
                 }
                 val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
                 check(actual == record["sha256"] && library.length() == (record["bytes"] as? Number)?.toLong()) {
-                    "$name differs from the official runtime manifest."
+                    "$name differs from the runtime manifest."
                 }
             }
         }

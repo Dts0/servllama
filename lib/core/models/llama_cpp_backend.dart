@@ -15,6 +15,10 @@ class LlamaCppDeviceProbeResult {
   final String rawOutput;
   final String? error;
 
+  // Advertised by the patched server before the standard device listing.
+  bool get supportsPartialPreload =>
+      error == null && rawOutput.contains('ServLlama: --preload-mib');
+
   bool get openclAvailable =>
       openclDeviceName != null && openclDeviceName!.isNotEmpty;
   bool get hexagonAvailable =>

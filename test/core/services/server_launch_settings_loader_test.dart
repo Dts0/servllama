@@ -51,6 +51,39 @@ void main() {
       },
     );
 
+    test(
+      'keeps legacy full preload and remembers a disabled partial budget',
+      () async {
+        await kvStorage.setBool(ServerPrefsKeys.preloadWithLazyNgram, true);
+        final legacy = await loader.load();
+        expect(legacy.preloadWithLazyNgram, isTrue);
+        expect(legacy.preloadBudgetMiB, 0);
+
+        await loader.save(legacy.copyWith(preloadBudgetMiB: 5632));
+        final restored = await loader.load();
+        expect(restored.preloadBudgetMiB, 5632);
+        await loader.save(restored.copyWith(preloadWithLazyNgram: false));
+        final disabled = await loader.load();
+        expect(disabled.preloadWithLazyNgram, isFalse);
+        expect(disabled.preloadBudgetMiB, 5632);
+      },
+    );
+
+    test(
+      'bounds invalid partial budgets without requesting full preload',
+      () async {
+        for (final entry in {
+          -1: 512,
+          1: 512,
+          6000: 5632,
+          65535: 24576,
+        }.entries) {
+          await kvStorage.setInt(ServerPrefsKeys.preloadBudgetMiB, entry.key);
+          expect((await loader.load()).preloadBudgetMiB, entry.value);
+        }
+      },
+    );
+
     test('persists 256K without changing GPU', () async {
       await loader.save(
         const ServerLaunchSettings(

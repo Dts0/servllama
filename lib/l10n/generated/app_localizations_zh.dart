@@ -3244,5 +3244,23 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get serverConfigPreloadWithLazyNgramSubtitle =>
-      '重新加载后，模型主体不再使用 mmap，Qwen4 的 n-gram 表仍从文件按需读取。内存不足时系统可能终止服务。关闭后恢复原设置。';
+      '选择预加载部分或全部主体权重。Qwen4 的 n-gram 表仍从文件按需读取。重新加载模型后生效。内存不足时系统可能终止服务。';
+
+  @override
+  String get serverConfigPreloadFullSubtitle =>
+      '重新加载后，模型主体不再使用 mmap，Qwen4 的 n-gram 表仍从文件按需读取。内存不足时系统可能终止服务。';
+
+  @override
+  String get serverConfigPreloadUnavailable =>
+      '当前运行时不支持部分预加载。开启后主体使用 mmap，n-gram 表按需读取，已保存的预加载量保留。';
+
+  @override
+  String get serverConfigPreloadBudget => '主体预加载量';
+
+  @override
+  String get serverConfigPreloadAll => '全部主体权重';
+
+  @override
+  String get serverConfigPreloadBudgetDescription =>
+      '部分预加载仅支持 CPU，其余权重通过 mmap 读取。此设置只控制预加载的权重大小，不限制进程总内存，也不会锁定物理内存。';
 }

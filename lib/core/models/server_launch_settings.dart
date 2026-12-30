@@ -32,6 +32,7 @@ class ServerLaunchSettings {
     this.cacheTypeV = KvCacheType.f16,
     this.useMmap = true,
     this.preloadWithLazyNgram = false,
+    this.preloadBudgetMiB = 0,
     this.lazyMode = LlamaLazyMode.auto,
     this.customArgs = '',
     this.customEnvironment = '',
@@ -68,6 +69,17 @@ class ServerLaunchSettings {
   static const int defaultImageMaxTokens = 256;
   static const int minImageMaxTokens = 128;
   static const int maxImageMaxTokens = 4096;
+
+  static const int preloadBudgetStepMiB = 512;
+  static const int maxPreloadBudgetMiB = 24 * 1024;
+
+  static int normalizePreloadBudgetMiB(int value) {
+    // Only an explicit zero means full preload. A malformed partial budget
+    // must never turn into a request to preload every weight.
+    if (value == 0) return 0;
+    final bounded = value.clamp(preloadBudgetStepMiB, maxPreloadBudgetMiB);
+    return bounded - bounded % preloadBudgetStepMiB;
+  }
 
   static const FlashAttentionMode defaultFlashAttentionMode =
       FlashAttentionMode.disabled;
@@ -115,6 +127,9 @@ class ServerLaunchSettings {
   final KvCacheType cacheTypeV;
   final bool useMmap;
   final bool preloadWithLazyNgram;
+
+  /// With preloading enabled, zero preserves the original full preload.
+  final int preloadBudgetMiB;
   final LlamaLazyMode lazyMode;
   final String customArgs;
   final String customEnvironment;
@@ -146,6 +161,7 @@ class ServerLaunchSettings {
     KvCacheType? cacheTypeV,
     bool? useMmap,
     bool? preloadWithLazyNgram,
+    int? preloadBudgetMiB,
     LlamaLazyMode? lazyMode,
     String? customArgs,
     String? customEnvironment,
@@ -174,6 +190,7 @@ class ServerLaunchSettings {
       cacheTypeV: cacheTypeV ?? this.cacheTypeV,
       useMmap: useMmap ?? this.useMmap,
       preloadWithLazyNgram: preloadWithLazyNgram ?? this.preloadWithLazyNgram,
+      preloadBudgetMiB: preloadBudgetMiB ?? this.preloadBudgetMiB,
       lazyMode: lazyMode ?? this.lazyMode,
       customArgs: customArgs ?? this.customArgs,
       customEnvironment: customEnvironment ?? this.customEnvironment,

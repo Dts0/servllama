@@ -100,6 +100,93 @@ void main() {
       },
     );
 
+    test(
+      'partial preload always maps the remainder and keeps n-grams lazy',
+      () {
+        for (final mmap in [false, true]) {
+          for (final mode in LlamaLazyMode.values) {
+            final args = builder.build(
+              ServerLaunchSettings(
+                useMmap: mmap,
+                lazyMode: mode,
+                preloadWithLazyNgram: true,
+                preloadBudgetMiB: 5632,
+              ),
+              supportsPartialPreload: true,
+              modelPath: modelPath,
+              modelAlias: modelAlias,
+            );
+            expect(
+              args.sublist(
+                args.indexOf('--load-mode'),
+                args.indexOf('--log-verbosity'),
+              ),
+              [
+                '--load-mode',
+                'mmap',
+                '--preload-mib',
+                '5632',
+                '--lazy-mode',
+                'on',
+                '--override-tensor',
+                'per_layer_token_embd=CPU',
+              ],
+            );
+            expect(args.sublist(args.length - 2), ['--device', 'none']);
+          }
+        }
+      },
+    );
+
+    test(
+      'disabling preload ignores a saved budget and restores the old settings',
+      () {
+        const settings = ServerLaunchSettings(
+          preloadBudgetMiB: 6144,
+          lazyMode: LlamaLazyMode.off,
+        );
+        final args = builder.build(
+          settings,
+          modelPath: modelPath,
+          modelAlias: modelAlias,
+        );
+        expect(args, isNot(contains('--preload-mib')));
+        expect(args, isNot(contains('--load-mode')));
+        expect(args, containsAllInOrder(['--lazy-mode', 'off']));
+      },
+    );
+
+    test(
+      'a saved budget safely falls back to mmap on unpatched or non-CPU builds',
+      () {
+        const settings = ServerLaunchSettings(
+          preloadWithLazyNgram: true,
+          preloadBudgetMiB: 1,
+          useMmap: false,
+        );
+        for (final patched in [true, false]) {
+          for (final backend in LlamaCppBackend.values) {
+            final args = builder.build(
+              settings,
+              modelPath: modelPath,
+              modelAlias: modelAlias,
+              supportsPartialPreload: patched,
+              offloadBackend: backend,
+            );
+            expect(
+              args,
+              containsAllInOrder(['--load-mode', 'mmap', '--lazy-mode', 'on']),
+            );
+            if (patched && backend == LlamaCppBackend.cpu) {
+              expect(args, containsAllInOrder(['--preload-mib', '512']));
+            } else {
+              expect(args, isNot(contains('--preload-mib')));
+            }
+          }
+        }
+      },
+    );
+
     test('disabling mmap takes priority over a saved lazy mode', () {
       const settings = ServerLaunchSettings(lazyMode: LlamaLazyMode.on);
       final args = builder.build(

@@ -169,7 +169,10 @@ def read_payload(archive_path, variant):
 
 
 def verify_payload(payload, variant):
-    spec = VARIANTS[variant]
+    return verify_files(payload, VARIANTS[variant])
+
+
+def verify_files(payload, spec):
     records = []
     for name in sorted(spec["required"]):
         source_path, data = payload[name]
@@ -200,19 +203,6 @@ def prepare(archive_path, variant="cpu", root=ROOT):
         raise ValueError(f"Archive SHA-256 mismatch: expected {spec['sha256']}, got {actual}")
     payload = read_payload(archive_path, variant)
     records = verify_payload(payload, variant)
-    jni = root / "android/app/src/main/jniLibs/arm64-v8a"
-    jni.mkdir(parents=True, exist_ok=True)
-    # Remove only files owned by this runtime, never speech, MNN or app libraries.
-    for path in jni.iterdir():
-        if runtime_library(path.name) and path.name not in spec["required"]:
-            path.unlink()
-    for record in records:
-        target = jni / record["name"]
-        target.write_bytes(payload[record["name"]][1])
-        target.chmod(0o755)
-    license_path = root / "assets/licenses/llama-cpp-native.txt"
-    license_path.parent.mkdir(parents=True, exist_ok=True)
-    license_path.write_bytes(payload["LICENSE"][1])
     manifest = {
         "schemaVersion": 1, "distribution": "official", "version": VERSION, "variant": variant,
         "source": {"repository": "https://github.com/ggml-org/llama.cpp",
@@ -225,6 +215,26 @@ def prepare(archive_path, variant="cpu", root=ROOT):
                     "sha256": hashlib.sha256(payload["LICENSE"][1]).hexdigest()},
         "libraries": records,
     }
+    return install_payload(payload, manifest, root)
+
+
+def install_payload(payload, manifest, root):
+    """Install an already verified file set, preserving non-llama libraries."""
+    records = manifest["libraries"]
+    required = {record["name"] for record in records}
+    jni = root / "android/app/src/main/jniLibs/arm64-v8a"
+    jni.mkdir(parents=True, exist_ok=True)
+    # Remove only files owned by this runtime, never speech, MNN or app libraries.
+    for path in jni.iterdir():
+        if runtime_library(path.name) and path.name not in required:
+            path.unlink()
+    for record in records:
+        target = jni / record["name"]
+        target.write_bytes(payload[record["name"]][1])
+        target.chmod(0o755)
+    license_path = root / "assets/licenses/llama-cpp-native.txt"
+    license_path.parent.mkdir(parents=True, exist_ok=True)
+    license_path.write_bytes(payload["LICENSE"][1])
     manifest_path = root / "assets/bin/llama_server_manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

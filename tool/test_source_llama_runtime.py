@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import build_llama_cpu as cpu
 import prepare_llama_runtime as runtime
 import verify_android_bundle as bundle
 import test_prepare_llama_runtime as fixtures
@@ -79,6 +80,36 @@ class SourceRuntimeTest(unittest.TestCase):
         self.assertEqual(sum(item.get("source_build_matches", False)
                              for item in report["libraries"]), len(self.names))
         self.assertFalse(any("official_source_matches" in item for item in report["libraries"]))
+
+    def use_patched_cpu(self):
+        self.names = cpu.CPU_SPEC["required"]
+        payload = {name: ("bin/" + name, fixtures.elf() + cpu.MARKERS.get(name, b""))
+                   for name in self.names}
+        payload["LICENSE"] = ("LICENSE", b"MIT test license\n")
+        self.manifest = cpu.package(payload, self.root)
+        self.jni = self.root / "android/app/src/main/jniLibs/arm64-v8a"
+        return payload
+
+    def test_patched_cpu_requires_matching_jni_and_manifest(self):
+        self.use_patched_cpu()
+        report = self.make_source_apk()
+        self.assertTrue(report["passed"], report["errors"])
+        self.assertEqual(report["llama_distribution"], "source-cpu")
+        self.assertEqual(report["runtime_min_sdk"], 28)
+        self.assertFalse(self.make_source_apk(extra="libggml-rpc.so")["passed"])
+        self.assertFalse(self.make_source_apk(missing={"libllama.so"})["passed"])
+        report = self.make_source_apk(mutate="libllama.so")
+        self.assertTrue(any("source-build JNI" in error for error in report["errors"]))
+        self.assertTrue(any("patched CPU runtime manifest" in error for error in report["errors"]))
+
+    def test_patched_cpu_rejects_stock_binaries_and_stale_patch(self):
+        payload = self.use_patched_cpu()
+        for name in cpu.MARKERS:
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "partial preload"):
+                cpu.package({**payload, name: (name, fixtures.elf())}, self.root)
+        self.manifest["artifact"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "patched CPU runtime provenance"):
+            self.make_source_apk()
 
     def test_source_audit_rejects_missing_opencl(self):
         report = self.make_source_apk(missing={"libggml-opencl.so"})

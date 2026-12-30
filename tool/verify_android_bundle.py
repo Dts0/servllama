@@ -14,6 +14,7 @@ import re
 import sys
 import zipfile
 
+import build_llama_cpu as cpu
 from prepare_llama_runtime import (
     ANDROID_SYSTEM, BUILD, COMMIT, DSP_NAMES, VARIANTS, VERSION,
     elf_metadata, runtime_library,
@@ -49,6 +50,17 @@ def runtime_distribution(manifest):
         if not isinstance(manifest.get("version"), str) or not manifest["version"].strip():
             raise ValueError("Source runtime requires a nonempty version")
         return "source"
+    if manifest.get("distribution") == "source-cpu":
+        if (any(manifest.get(key) != value for key, value in cpu.provenance().items()) or
+                not isinstance(manifest.get("libraries"), list) or
+                not all(isinstance(record, dict) and
+                        {"name", "bytes", "sha256"}.issubset(record)
+                        for record in manifest["libraries"]) or
+                not isinstance(manifest.get("license"), dict) or
+                manifest["license"].get("asset") != "assets/licenses/llama-cpp-native.txt" or
+                not manifest["license"].get("sha256")):
+            raise ValueError("Invalid patched CPU runtime provenance")
+        return "source-cpu"
     if manifest.get("distribution", "official") != "official":
         raise ValueError("Invalid source runtime manifest or unknown distribution")
     # Rich legacy official manifests remain supported, but partial official
@@ -130,10 +142,10 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None):
     llama_manifest_path = llama_manifest_path or ROOT / "assets/bin/llama_server_manifest.json"
     llama = json.loads(llama_manifest_path.read_text(encoding="utf-8"))
     distribution = runtime_distribution(llama)
-    variant = llama["variant"] if distribution == "official" else "source-snapdragon"
+    variant = "source-snapdragon" if distribution == "source" else llama["variant"]
     libraries = []
-    if distribution == "official":
-        spec = VARIANTS[variant]
+    if distribution != "source":
+        spec = cpu.CPU_SPEC if distribution == "source-cpu" else VARIANTS[variant]
         llama_records = {record["name"]: record for record in llama["libraries"]}
         errors = []
     else:
@@ -145,18 +157,18 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None):
             llama["artifact"]["sha256"] != spec["sha256"] or
             llama["artifact"].get("unmodified") is not True):
         errors.append("llama.cpp provenance does not match the pinned official release")
-    if distribution == "official" and (set(llama_records) != spec["required"] or
-                                        len(llama_records) != len(llama["libraries"])):
-        errors.append("Runtime manifest libraries do not match the selected official variant")
+    if distribution != "source" and (set(llama_records) != spec["required"] or
+                                      len(llama_records) != len(llama["libraries"])):
+        errors.append("Runtime manifest libraries do not match the selected variant")
     with zipfile.ZipFile(apk) as archive:
         asset = "assets/flutter_assets/assets/bin/llama_server_manifest.json"
         try:
             if json.loads(archive.read(asset)) != llama:
                 errors.append("Embedded llama.cpp manifest differs from build manifest")
-            if distribution == "official":
+            if distribution != "source":
                 license_data = archive.read("assets/flutter_assets/" + llama["license"]["asset"])
                 if hashlib.sha256(license_data).hexdigest() != llama["license"]["sha256"]:
-                    errors.append("Embedded llama.cpp license differs from official license")
+                    errors.append("Embedded llama.cpp license differs from runtime manifest")
         except (KeyError, ValueError) as error:
             errors.append(f"Missing or invalid llama.cpp manifest/license: {error}")
         entries = [entry for entry in archive.infolist()
@@ -210,7 +222,13 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None):
                         packaged_names | ANDROID_SYSTEM | {"libz.so"})
                     if unresolved:
                         errors.append(f"{name}: unresolved MNN dependencies: {sorted(unresolved)}")
-                if distribution == "source" and runtime_library(name):
+                if distribution == "source-cpu" and name in llama_records:
+                    expected = llama_records[name]
+                    if len(data) != expected["bytes"] or digest != expected["sha256"]:
+                        errors.append(f"{name}: differs from patched CPU runtime manifest")
+                    if name in cpu.MARKERS and cpu.MARKERS[name] not in data:
+                        errors.append(f"{name}: missing partial preload support")
+                if distribution != "official" and runtime_library(name):
                     original = jni_directory / name
                     matches = original.is_file() and not original.is_symlink() and (
                         sha256_file(original) == digest)
@@ -227,7 +245,7 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None):
                     unresolved = set(dynamic["needed"]) - allowed
                     if unresolved:
                         errors.append(f"{name}: unresolved source dependencies: {sorted(unresolved)}")
-                if name in llama_records:
+                if distribution == "official" and name in llama_records:
                     expected = llama_records[name]
                     matches = digest == expected["sha256"] and len(data) == expected["bytes"]
                     record["official_source_matches"] = matches
