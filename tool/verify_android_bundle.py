@@ -46,6 +46,8 @@ def runtime_distribution(manifest):
     """Only the exact legacy source shape may omit official provenance."""
     if not isinstance(manifest, dict):
         raise ValueError("llama.cpp manifest must be an object")
+    if manifest.get("version") == cpu.CPU_VERSION and manifest.get("distribution") != "source-cpu":
+        raise ValueError("Hot-expert support requires the patched CPU runtime manifest")
     if set(manifest) == {"version"}:
         if not isinstance(manifest.get("version"), str) or not manifest["version"].strip():
             raise ValueError("Source runtime requires a nonempty version")
@@ -227,7 +229,7 @@ def audit(apk, manifest_path, jni_directory, llama_manifest_path=None):
                     if len(data) != expected["bytes"] or digest != expected["sha256"]:
                         errors.append(f"{name}: differs from patched CPU runtime manifest")
                     if name in cpu.MARKERS and cpu.MARKERS[name] not in data:
-                        errors.append(f"{name}: missing partial preload support")
+                        errors.append(f"{name}: missing hot-expert support")
                 if distribution != "official" and runtime_library(name):
                     original = jni_directory / name
                     matches = original.is_file() and not original.is_symlink() and (

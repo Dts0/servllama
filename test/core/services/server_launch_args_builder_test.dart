@@ -78,6 +78,8 @@ void main() {
             );
             final args = builder.build(
               settings.copyWith(preloadWithLazyNgram: true),
+              supportsPartialPreload: true,
+              supportsHotExperts: true,
               modelPath: modelPath,
               modelAlias: modelAlias,
             );
@@ -139,6 +141,38 @@ void main() {
     );
 
     test(
+      'hot experts default on and can be disabled without changing the budget',
+      () {
+        const settings = ServerLaunchSettings(
+          preloadWithLazyNgram: true,
+          preloadBudgetMiB: 5120,
+        );
+        List<String> args(ServerLaunchSettings value) => builder.build(
+          value,
+          modelPath: modelPath,
+          modelAlias: modelAlias,
+          supportsPartialPreload: true,
+          supportsHotExperts: true,
+        );
+        final enabled = args(settings);
+        expect(
+          enabled,
+          containsAllInOrder([
+            '--preload-mib',
+            '5120',
+            '--hot-experts',
+            '--lazy-mode',
+            'on',
+          ]),
+        );
+        expect(
+          args(settings.copyWith(hotExperts: false)),
+          enabled..remove('--hot-experts'),
+        );
+      },
+    );
+
+    test(
       'disabling preload ignores a saved budget and restores the old settings',
       () {
         const settings = ServerLaunchSettings(
@@ -149,8 +183,11 @@ void main() {
           settings,
           modelPath: modelPath,
           modelAlias: modelAlias,
+          supportsPartialPreload: true,
+          supportsHotExperts: true,
         );
         expect(args, isNot(contains('--preload-mib')));
+        expect(args, isNot(contains('--hot-experts')));
         expect(args, isNot(contains('--load-mode')));
         expect(args, containsAllInOrder(['--lazy-mode', 'off']));
       },
@@ -171,6 +208,7 @@ void main() {
               modelPath: modelPath,
               modelAlias: modelAlias,
               supportsPartialPreload: patched,
+              supportsHotExperts: true,
               offloadBackend: backend,
             );
             expect(
@@ -181,6 +219,7 @@ void main() {
               expect(args, containsAllInOrder(['--preload-mib', '512']));
             } else {
               expect(args, isNot(contains('--preload-mib')));
+              expect(args, isNot(contains('--hot-experts')));
             }
           }
         }

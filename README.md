@@ -67,9 +67,11 @@ Choose Hugging Face in **Discover** and search for [unsloth/Qwen4-35B-A3B-GGUF](
 
 Under **Server config → Advanced**, turn on **Use mmap**, set **Load on demand from SSD**, then reload the model. **Auto** reads supported tensors on demand only above 4 GiB. **Enable** reads rows of the Qwen4 n-gram table as needed. **Disable** increases resident memory requirements. Reads use the storage holding the imported files, typically internal flash on Android. Other weights and the KV cache still need RAM. Start with CPU and a short context.
 
-With the `dev_gui` CPU APK, turn on **Preload weights and read n-grams on demand (experimental)**, then set **Weight preload budget**. Choose 0.5–24 GiB in 0.5 GiB steps to preload whole CPU tensors that fit. The remaining weights use mmap. **All main weights** retains the previous full preload mode. Qwen4’s n-gram table remains file-backed in both modes.
+With the `dev_gui` CPU APK, turn on **Preload weights and read n-grams on demand (experimental)**, then set **Weight preload budget**. Choose 0.5–24 GiB in 0.5 GiB steps. Dense and shared weights take priority. The remaining weights use mmap. **All main weights** retains the previous full preload mode. Qwen4’s n-gram table remains file-backed in both modes.
 
-Reload the model after each change. This global llama.cpp switch defaults to off and preserves the two settings above. The budget covers only preloaded weights. Mapped pages, KV cache and scratch buffers also consume memory. Android can swap pages or stop the process under pressure.
+**Preload frequently used experts first** defaults to on for partial CPU preloading. Use the MoE model for a few typical conversations, then unload and reload it. The loader spends the remaining budget on individual experts ranked by historical usage across layers. The `.experts.bin` file next to the first GGUF shard contains counts and model validation data only. Disable the option and reload to stop recording and using these counts while keeping the file.
+
+Reload the model after each change. The global llama.cpp preload switch defaults to off and preserves the two settings above. The budget covers only preloaded weights. Mapped pages, KV cache and scratch buffers also consume memory. Android can swap pages or stop the process under pressure.
 
 ### Use offline speech
 

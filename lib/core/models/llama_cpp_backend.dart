@@ -16,8 +16,19 @@ class LlamaCppDeviceProbeResult {
   final String? error;
 
   // Advertised by the patched server before the standard device listing.
-  bool get supportsPartialPreload =>
-      error == null && rawOutput.contains('ServLlama: --preload-mib');
+  static final _capabilities = RegExp(
+    r'^ServLlama: ([^\r\n]+)',
+    multiLine: true,
+  );
+
+  bool _supports(String flag) {
+    if (error != null) return false;
+    final flags = _capabilities.firstMatch(rawOutput)?.group(1);
+    return flags?.split(' ').contains(flag) ?? false;
+  }
+
+  bool get supportsPartialPreload => _supports('--preload-mib');
+  bool get supportsHotExperts => _supports('--hot-experts');
 
   bool get openclAvailable =>
       openclDeviceName != null && openclDeviceName!.isNotEmpty;

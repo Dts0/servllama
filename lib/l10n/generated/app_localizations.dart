@@ -6214,6 +6214,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Partial preloading requires CPU. Remaining weights use mmap. The budget covers preloaded weights only. It neither limits total memory use nor locks pages in RAM.'**
   String get serverConfigPreloadBudgetDescription;
+
+  /// No description provided for @serverConfigHotExperts.
+  ///
+  /// In en, this message translates to:
+  /// **'Preload frequently used experts first'**
+  String get serverConfigHotExperts;
+
+  /// No description provided for @serverConfigHotExpertsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Only per-layer expert counts are saved in the local model folder. The next MoE model load prioritizes frequently used experts. Turn off and reload to stop collecting and using counts. The file is kept.'**
+  String get serverConfigHotExpertsSubtitle;
 }
 
 class _AppLocalizationsDelegate

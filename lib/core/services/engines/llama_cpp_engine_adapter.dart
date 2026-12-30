@@ -93,6 +93,7 @@ class LlamaCppEngineAdapter implements InferenceEngineAdapter {
           offloadBackend: offloadBackend,
           offloadDeviceName: probe.deviceNameFor(offloadBackend),
           supportsPartialPreload: probe.supportsPartialPreload,
+          supportsHotExperts: probe.supportsHotExperts,
         ),
       );
       _throwIfCancelled();

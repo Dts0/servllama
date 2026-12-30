@@ -31,6 +31,7 @@ class ServerLaunchArgsBuilder {
     LlamaCppBackend offloadBackend = LlamaCppBackend.cpu,
     String? offloadDeviceName,
     bool supportsPartialPreload = false,
+    bool supportsHotExperts = false,
   }) {
     final args = <String>[
       '--host',
@@ -89,7 +90,11 @@ class ServerLaunchArgsBuilder {
       args.addAll([
         '--load-mode',
         settings.preloadWithLazyNgram && budget == 0 ? 'none' : 'mmap',
-        if (partial) ...['--preload-mib', '$budget'],
+        if (partial) ...[
+          '--preload-mib',
+          '$budget',
+          if (supportsHotExperts && settings.hotExperts) '--hot-experts',
+        ],
         '--lazy-mode',
         'on',
         '--override-tensor',

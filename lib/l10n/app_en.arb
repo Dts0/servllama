@@ -1635,5 +1635,7 @@
   "serverConfigPreloadUnavailable": "Partial preload is unavailable in this runtime. When enabled, main weights use mmap and n-grams load on demand. The saved budget is preserved.",
   "serverConfigPreloadBudget": "Weight preload budget",
   "serverConfigPreloadAll": "All main weights",
-  "serverConfigPreloadBudgetDescription": "Partial preloading requires CPU. Remaining weights use mmap. The budget covers preloaded weights only. It neither limits total memory use nor locks pages in RAM."
+  "serverConfigPreloadBudgetDescription": "Partial preloading requires CPU. Remaining weights use mmap. The budget covers preloaded weights only. It neither limits total memory use nor locks pages in RAM.",
+  "serverConfigHotExperts": "Preload frequently used experts first",
+  "serverConfigHotExpertsSubtitle": "Only per-layer expert counts are saved in the local model folder. The next MoE model load prioritizes frequently used experts. Turn off and reload to stop collecting and using counts. The file is kept."
 }

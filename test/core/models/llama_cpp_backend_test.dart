@@ -3,6 +3,30 @@ import 'package:servllama/core/models/llama_cpp_backend.dart';
 
 void main() {
   group('parseLlamaCppListDevices', () {
+    test('only accepts flags from a successful ServLlama capability line', () {
+      const flags = 'ServLlama: --preload-mib --hot-experts';
+      final current = parseLlamaCppListDevices(
+        'startup\n$flags\r\nAvailable devices:\r\n  (none)',
+      );
+      expect(current.supportsPartialPreload, isTrue);
+      expect(current.supportsHotExperts, isTrue);
+      final legacy = parseLlamaCppListDevices(
+        'ServLlama: --preload-mib\nAvailable devices:\n  (none)\n--hot-experts',
+      );
+      expect(legacy.supportsPartialPreload, isTrue);
+      expect(legacy.supportsHotExperts, isFalse);
+      expect(
+        parseLlamaCppListDevices('$flags-extra').supportsHotExperts,
+        isFalse,
+      );
+      const failed = LlamaCppDeviceProbeResult(
+        rawOutput: flags,
+        error: 'exit 1',
+      );
+      expect(failed.supportsPartialPreload, isFalse);
+      expect(failed.supportsHotExperts, isFalse);
+    });
+
     test('parses OpenCL and Hexagon device names', () {
       const output = '''
 ggml_cuda_init: failed

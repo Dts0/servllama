@@ -75,7 +75,7 @@ jobs:
             assets/bin/llama_server_manifest.json
             assets/licenses/llama-cpp-native.txt
           key: llama-cpu-arm64-ubuntu24-${{ hashFiles('tool/build_llama_cpu.py', 'tool/prepare_llama_runtime.py', 'patches/llama.cpp/0002-partial-preload.patch') }}
-      - name: Build pinned llama.cpp with partial weight preloading
+      - name: Build pinned llama.cpp with partial weight preloading and hot experts
         if: steps.llama.outputs.cache-hit != 'true'
         run: python tool/build_llama_cpu.py --jobs 4
       - name: Cache the speech library and its build manifest together

@@ -13,6 +13,7 @@ class ServerPrefsKeys {
   static const String preloadWithLazyNgram =
       'server.llama_cpp_preload_with_lazy_ngram';
   static const String preloadBudgetMiB = 'server.llama_cpp_preload_budget_mib';
+  static const String hotExperts = 'server.llama_cpp_hot_experts';
   static const String useMmap = 'server.use_mmap';
   static const String lazyMode = 'server.llama_cpp_lazy_mode';
   static const String logEnabled = 'server.log_enabled';

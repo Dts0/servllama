@@ -33,6 +33,7 @@ class ServerLaunchSettings {
     this.useMmap = true,
     this.preloadWithLazyNgram = false,
     this.preloadBudgetMiB = 0,
+    this.hotExperts = true,
     this.lazyMode = LlamaLazyMode.auto,
     this.customArgs = '',
     this.customEnvironment = '',
@@ -130,6 +131,7 @@ class ServerLaunchSettings {
 
   /// With preloading enabled, zero preserves the original full preload.
   final int preloadBudgetMiB;
+  final bool hotExperts;
   final LlamaLazyMode lazyMode;
   final String customArgs;
   final String customEnvironment;
@@ -162,6 +164,7 @@ class ServerLaunchSettings {
     bool? useMmap,
     bool? preloadWithLazyNgram,
     int? preloadBudgetMiB,
+    bool? hotExperts,
     LlamaLazyMode? lazyMode,
     String? customArgs,
     String? customEnvironment,
@@ -191,6 +194,7 @@ class ServerLaunchSettings {
       useMmap: useMmap ?? this.useMmap,
       preloadWithLazyNgram: preloadWithLazyNgram ?? this.preloadWithLazyNgram,
       preloadBudgetMiB: preloadBudgetMiB ?? this.preloadBudgetMiB,
+      hotExperts: hotExperts ?? this.hotExperts,
       lazyMode: lazyMode ?? this.lazyMode,
       customArgs: customArgs ?? this.customArgs,
       customEnvironment: customEnvironment ?? this.customEnvironment,

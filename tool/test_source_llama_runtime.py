@@ -83,7 +83,11 @@ class SourceRuntimeTest(unittest.TestCase):
 
     def use_patched_cpu(self):
         self.names = cpu.CPU_SPEC["required"]
-        payload = {name: ("bin/" + name, fixtures.elf() + cpu.MARKERS.get(name, b""))
+        markers = {
+            "libllama-common.so": b"ServLlama: --preload-mib --hot-experts",
+            "libllama.so": b"hot experts:",
+        }
+        payload = {name: ("bin/" + name, fixtures.elf() + markers.get(name, b""))
                    for name in self.names}
         payload["LICENSE"] = ("LICENSE", b"MIT test license\n")
         self.manifest = cpu.package(payload, self.root)
@@ -95,6 +99,7 @@ class SourceRuntimeTest(unittest.TestCase):
         report = self.make_source_apk()
         self.assertTrue(report["passed"], report["errors"])
         self.assertEqual(report["llama_distribution"], "source-cpu")
+        self.assertEqual(report["llama_version"], "v1.2.0+hot-experts")
         self.assertEqual(report["runtime_min_sdk"], 28)
         self.assertFalse(self.make_source_apk(extra="libggml-rpc.so")["passed"])
         self.assertFalse(self.make_source_apk(missing={"libllama.so"})["passed"])
@@ -105,9 +110,32 @@ class SourceRuntimeTest(unittest.TestCase):
     def test_patched_cpu_rejects_stock_binaries_and_stale_patch(self):
         payload = self.use_patched_cpu()
         for name in cpu.MARKERS:
-            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "partial preload"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "hot-expert support"):
                 cpu.package({**payload, name: (name, fixtures.elf())}, self.root)
         self.manifest["artifact"]["sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "patched CPU runtime provenance"):
+            self.make_source_apk()
+
+    def test_hot_experts_rejects_preload_only_binaries_even_with_updated_hashes(self):
+        for name, marker in (("libllama-common.so", b"--preload-mib"),
+                             ("libllama.so", b"preload budget")):
+            with self.subTest(name=name):
+                payload = self.use_patched_cpu()
+                stale = fixtures.elf() + marker
+                with self.assertRaisesRegex(ValueError, "hot-expert support"):
+                    cpu.package({**payload, name: (name, stale)}, self.root)
+                library = self.jni / name
+                library.write_bytes(stale)
+                record = next(r for r in self.manifest["libraries"] if r["name"] == name)
+                record.update(bytes=len(stale), sha256=runtime.sha256_file(library))
+                report = self.make_source_apk()
+                self.assertEqual(report["errors"], [f"{name}: missing hot-expert support"])
+
+    def test_hot_experts_requires_complete_and_current_manifest(self):
+        self.use_patched_cpu()
+        with self.assertRaisesRegex(ValueError, "patched CPU runtime manifest"):
+            bundle.runtime_distribution({"version": self.manifest["version"]})
+        self.manifest["version"] = "v1.2.0+partial-preload"
         with self.assertRaisesRegex(ValueError, "patched CPU runtime provenance"):
             self.make_source_apk()
 

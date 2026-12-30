@@ -67,6 +67,7 @@ class ServerConfigProvider extends ChangeNotifier {
   LlamaLazyMode get lazyMode => _settings.lazyMode;
   bool get preloadWithLazyNgram => _settings.preloadWithLazyNgram;
   int get preloadBudgetMiB => _settings.preloadBudgetMiB;
+  bool get hotExperts => _settings.hotExperts;
   bool get useMmap => _settings.useMmap;
   bool get logEnabled => _settings.logEnabled;
   ServerLogLevel get logLevel => _settings.logLevel;
@@ -241,6 +242,10 @@ class ServerConfigProvider extends ChangeNotifier {
         preloadBudgetMiB: ServerLaunchSettings.normalizePreloadBudgetMiB(value),
       ),
     );
+  }
+
+  Future<void> updateHotExperts(bool value) {
+    return _apply(_settings.copyWith(hotExperts: value));
   }
 
   Future<void> updateUseMmap(bool value) {
@@ -467,6 +472,7 @@ class ServerConfigProvider extends ChangeNotifier {
         a.flashAttentionMode == b.flashAttentionMode &&
         a.preloadWithLazyNgram == b.preloadWithLazyNgram &&
         a.preloadBudgetMiB == b.preloadBudgetMiB &&
+        a.hotExperts == b.hotExperts &&
         a.useMmap == b.useMmap &&
         a.lazyMode == b.lazyMode &&
         a.logEnabled == b.logEnabled &&

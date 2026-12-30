@@ -70,6 +70,22 @@ void main() {
     );
 
     test(
+      'hot experts default on for legacy budgets and persist an opt-out',
+      () async {
+        await kvStorage.setInt(ServerPrefsKeys.preloadBudgetMiB, 5120);
+        final previous = await loader.load();
+        expect(previous.hotExperts, isTrue);
+        await loader.save(previous.copyWith(hotExperts: false));
+        final restored = await loader.load();
+        expect(restored.hotExperts, isFalse);
+        expect(
+          restored.copyWith(preloadWithLazyNgram: true).hotExperts,
+          isFalse,
+        );
+      },
+    );
+
+    test(
       'bounds invalid partial budgets without requesting full preload',
       () async {
         for (final entry in {

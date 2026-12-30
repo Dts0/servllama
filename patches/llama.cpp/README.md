@@ -108,7 +108,7 @@ This downloads commit `7b923e60af99239b876f33c192b736623ab573cf`, applies
 [`0002-partial-preload.patch`](0002-partial-preload.patch), and installs the
 ARM64 CPU server and its libraries, license and manifest together. Keep the set
 together because the patch changes the model parameter structure. The manifest
-identifies this as `v1.2.0+partial-preload` and records the patch hash. This
+identifies this as `v1.2.0+hot-experts` and records the patch hash. This
 local HTTP build omits RPC, TLS and the embedded upstream web app.
 
 For a 5 GiB budget, use `--device none --load-mode mmap --preload-mib 5120
@@ -119,18 +119,38 @@ On stock builds, a saved partial budget falls back to mmap with lazy n-grams.
 Existing full preload and normal mmap paths are unchanged.
 
 The loader skips whole-file prefetch and CPU repacking in this mode. It reserves
-one aligned CPU buffer for complete tensors, prioritizing dense and shared
-weights, then routed expert banks, then the standalone input embedding.
-Tensors that do not fit stay mapped. Lazy tensors have a separate context and
-never count toward the budget. Selection is static at load time. Qwen4 can
-still prefetch n-gram rows based on token IDs. There is no prediction of future
-expert routes.
+one aligned CPU buffer for dense and shared weights, then routed experts,
+then a standalone input embedding if it fits. Lazy tensors have a separate
+context outside this budget. Qwen4 can still prefetch n-gram rows by token ID.
+
+### Hot experts
+
+The app adds `--hot-experts` by default for partial CPU preload when the server
+advertises support. With no usable history, loading uses whole tensors as before.
+After warmup the CPU down projection counts each selected expert once per
+routed token, including prompt batches. The server checkpoints after the first
+batch, periodically during decoding and when idle. Usage is cumulative.
+The local `<first-shard>.experts.bin` contains the shape, shard identity digest,
+checksum and per-layer counters. It contains no prompts or generated text.
+For shard names over 236 bytes, a short hash replaces the name in the cache filename.
+Missing, damaged or mismatched profiles fall back to static selection. An
+unwritable directory prevents persistence but inference can continue.
+
+On reload, contiguous CPU banks are ranked by the count of each (layer, expert)
+pair, with stable ties in layer and expert order. The budget includes alignment
+and all projections of each selected expert (down plus gate/up or fused gate-up).
+The CPU kernel uses the preloaded slices directly. Other slices stay mapped.
+The selection stays fixed until the next load. Disable the option and reload
+to keep the stored history without reading or updating it.
 
 To verify on a CPU host, apply the patch to the pinned checkout, build the
 `llama-server` target and load the first Qwen4 GGUF shard with the flags above
 and `--log-verbosity 5`. Check the `preload budget` line for the selected MiB,
 the `CPU` and `CPU_Mapped` buffers, and `per_layer_token_embd.weight ... lazy
-read enabled`. Generate a short response, then repeat with a different budget.
+read enabled`. With `--hot-experts`, generate a short response, wait for
+`hot experts: saved usage` and reload the same files. Check `hot experts: selected`
+for historical routing coverage and the selected expert count. Repeat with a
+different budget.
 The anonymous weight allocation should change while the n-gram table stays
 mapped. Total RSS also includes mapped pages and inference buffers.
 

@@ -3457,4 +3457,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get serverConfigPreloadBudgetDescription =>
       'Partial preloading requires CPU. Remaining weights use mmap. The budget covers preloaded weights only. It neither limits total memory use nor locks pages in RAM.';
+
+  @override
+  String get serverConfigHotExperts => 'Preload frequently used experts first';
+
+  @override
+  String get serverConfigHotExpertsSubtitle =>
+      'Only per-layer expert counts are saved in the local model folder. The next MoE model load prioritizes frequently used experts. Turn off and reload to stop collecting and using counts. The file is kept.';
 }

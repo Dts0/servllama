@@ -23,6 +23,10 @@ val llamaRuntime = JsonSlurper().parse(llamaRuntimeManifest) as Map<*, *>
 val llamaSourceRuntime = llamaRuntime.keys == setOf("version") &&
     (llamaRuntime["version"] as? String)?.isNotBlank() == true
 val llamaPatchedCpu = llamaRuntime["distribution"] == "source-cpu"
+val llamaPatchedVersion = "v1.2.0+hot-experts"
+check(llamaPatchedCpu || llamaRuntime["version"] != llamaPatchedVersion) {
+    "Hot-expert support requires the patched CPU runtime manifest"
+}
 val llamaMinSdk = if (llamaSourceRuntime) 28 else {
     check(llamaPatchedCpu || llamaRuntime["distribution"] == null || llamaRuntime["distribution"] == "official") {
         "Unknown llama runtime distribution; use the source workflow or official preparation tool."
@@ -202,7 +206,7 @@ val verifyLlamaNative by tasks.registering {
             if (llamaPatchedCpu) {
                 val patchHash = MessageDigest.getInstance("SHA-256").digest(preloadPatch.readBytes())
                     .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-                check(variant == "cpu" && metadata["version"] == "v1.2.0+partial-preload" &&
+                check(variant == "cpu" && metadata["version"] == llamaPatchedVersion &&
                     artifact["patch"] == preloadPatch.name && artifact["sha256"] == patchHash &&
                     artifact["unmodified"] == false) { "Rebuild the patched llama CPU runtime" }
             } else {

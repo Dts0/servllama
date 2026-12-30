@@ -241,7 +241,7 @@ For the ful list of features, please refer to [server's changelog](https://githu
 
 Note: If both command line argument and environment variable are both set for the same param, the argument will take precedence over env var.
 
-The patched ServLlama CPU build also accepts `--preload-mib N` for a partial CPU preload. For example, `--device none --load-mode mmap --preload-mib 5120 --lazy-mode on --override-tensor per_layer_token_embd=CPU` preloads at most 5 GiB of main weights. Omit the custom flag when using stock llama.cpp. See [the native build notes](patches/llama.cpp/README.md#partial-weight-preloading).
+The patched ServLlama CPU build also accepts `--preload-mib N` for a partial CPU preload. For example, `--device none --load-mode mmap --preload-mib 5120 --lazy-mode on --override-tensor per_layer_token_embd=CPU` preloads at most 5 GiB of main weights. Add `--hot-experts` to collect local routing counts and prioritize frequently used experts on subsequent loads within that budget. Omit both custom flags when using stock llama.cpp. See [the native build notes](patches/llama.cpp/README.md#partial-weight-preloading).
 
 In llama.cpp v1.2.0, use `LLAMA_ARG_LOAD_MODE` and `LLAMA_ARG_LAZY_MODE` for the corresponding loading options. To avoid mapping both regular and lazy tensors, use `--load-mode none --lazy-mode off`.
 

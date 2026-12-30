@@ -2,6 +2,7 @@ import 'package:servllama/shared/widgets/app_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:servllama/core/models/inference_engine.dart';
+import 'package:servllama/core/models/llama_cpp_backend.dart';
 import 'package:servllama/core/models/server_launch_settings.dart';
 import 'package:provider/provider.dart';
 import 'package:servllama/core/providers/server_config_provider.dart';
@@ -71,7 +72,10 @@ class _ServerConfigViewState extends State<_ServerConfigView> {
     return Consumer<ServerConfigProvider>(
       builder: (context, provider, _) {
         final l10n = context.l10n;
-        final canPreloadPart = provider.llamaCppProbe.supportsPartialPreload;
+        final probe = provider.llamaCppProbe;
+        final canPreloadPart =
+            probe.supportsPartialPreload &&
+            probe.resolve(provider.llamaCppBackend) == LlamaCppBackend.cpu;
         final activeEngine = context
             .select<EngineRuntimeProvider, InferenceEngine>(
               (runtime) => runtime.activeEngine,
@@ -303,8 +307,18 @@ class _ServerConfigViewState extends State<_ServerConfigView> {
                                         provider.updatePreloadWithLazyNgram,
                                   ),
                                   if (provider.preloadWithLazyNgram &&
-                                      canPreloadPart)
+                                      canPreloadPart) ...[
                                     _preloadBudgetField(context, provider),
+                                    if (provider.preloadBudgetMiB > 0 &&
+                                        probe.supportsHotExperts)
+                                      SwitchSettingTile(
+                                        title: l10n.serverConfigHotExperts,
+                                        subtitle:
+                                            l10n.serverConfigHotExpertsSubtitle,
+                                        value: provider.hotExperts,
+                                        onChanged: provider.updateHotExperts,
+                                      ),
+                                  ],
                                   if (!provider.preloadWithLazyNgram)
                                     SwitchSettingTile(
                                       title: l10n.serverConfigUseMmap,

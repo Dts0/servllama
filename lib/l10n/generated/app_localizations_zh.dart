@@ -3263,4 +3263,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get serverConfigPreloadBudgetDescription =>
       '部分预加载仅支持 CPU，其余权重通过 mmap 读取。此设置只控制预加载的权重大小，不限制进程总内存，也不会锁定物理内存。';
+
+  @override
+  String get serverConfigHotExperts => '优先预加载常用专家';
+
+  @override
+  String get serverConfigHotExpertsSubtitle =>
+      '在模型目录中仅保存各层专家的使用次数。下次加载 MoE 模型时，优先预加载常用专家。关闭后重新加载可停止记录和使用统计，已有文件会保留。';
 }

@@ -170,11 +170,12 @@ void main() {
     testWidgets('lazy read controls follow mmap and preserve the selection', (
       tester,
     ) async {
+      var flags = '--preload-mib --hot-experts';
       final config = ServerConfigProvider(
         kvStorage: KvStorage(),
         llamaCppDeviceProbeService: LlamaCppDeviceProbeService(
           resultOverride: () => parseLlamaCppListDevices(
-            'ServLlama: --preload-mib\nAvailable devices:\n  (none)',
+            'ServLlama: $flags\nAvailable devices:\n  (none)',
           ),
         ),
       );
@@ -227,6 +228,8 @@ void main() {
       expect(mmap, findsNothing);
       expect(control, findsNothing);
       expect(find.text('全部主体权重'), findsOneWidget);
+      final hotExperts = find.text('优先预加载常用专家');
+      expect(hotExperts, findsNothing);
       await tester.ensureVisible(budget);
       await tester.pumpAndSettle();
       await tester.tap(budget);
@@ -238,6 +241,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(config.preloadBudgetMiB, 5120);
       expect(await KvStorage().getInt(ServerPrefsKeys.preloadBudgetMiB), 5120);
+      expect(config.hotExperts, isTrue);
+      await tester.ensureVisible(hotExperts);
+      await tester.pumpAndSettle();
+      await tester.tap(hotExperts);
+      await tester.pumpAndSettle();
+      expect(config.hotExperts, isFalse);
+      expect(await KvStorage().getBool(ServerPrefsKeys.hotExperts), isFalse);
+      flags = '--preload-mib';
+      await config.loadLlamaCppBackends(force: true);
+      await tester.pumpAndSettle();
+      expect(hotExperts, findsNothing);
+      expect(budget, findsOneWidget);
       await tester.ensureVisible(preload);
       await tester.pumpAndSettle();
       await tester.tap(preload);
@@ -442,6 +457,7 @@ void main() {
         ServerPrefsKeys.apiKey: 'secret',
         ServerPrefsKeys.preloadWithLazyNgram: true,
         ServerPrefsKeys.preloadBudgetMiB: 6144,
+        ServerPrefsKeys.hotExperts: false,
       });
 
       final kvStorage = KvStorage();
@@ -519,6 +535,7 @@ void main() {
       expect(configProvider.apiKey, isEmpty);
       expect(configProvider.preloadWithLazyNgram, isFalse);
       expect(configProvider.preloadBudgetMiB, 0);
+      expect(configProvider.hotExperts, isTrue);
       expect(await kvStorage.getInt(ServerPrefsKeys.preloadBudgetMiB), 0);
       expect(configProvider.cpuThreads, ServerLaunchSettings.defaultCpuThreads);
       expect(

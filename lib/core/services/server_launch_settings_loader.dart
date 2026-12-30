@@ -87,6 +87,7 @@ class ServerLaunchSettingsLoader {
       preloadBudgetMiB: ServerLaunchSettings.normalizePreloadBudgetMiB(
         await _kvStorage.getInt(ServerPrefsKeys.preloadBudgetMiB) ?? 0,
       ),
+      hotExperts: await _kvStorage.getBool(ServerPrefsKeys.hotExperts) ?? true,
       useMmap: await _kvStorage.getBool(ServerPrefsKeys.useMmap) ?? true,
       lazyMode: LlamaLazyMode.values.firstWhere(
         (mode) => mode.name == savedLazyMode,
@@ -143,6 +144,7 @@ class ServerLaunchSettingsLoader {
       ServerPrefsKeys.flashAttentionMode,
       settings.flashAttentionMode.name,
     );
+    await _kvStorage.setBool(ServerPrefsKeys.hotExperts, settings.hotExperts);
     await _kvStorage.setInt(
       ServerPrefsKeys.preloadBudgetMiB,
       settings.preloadBudgetMiB,
