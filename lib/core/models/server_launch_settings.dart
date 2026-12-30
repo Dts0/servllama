@@ -31,6 +31,7 @@ class ServerLaunchSettings {
     this.cacheTypeK = KvCacheType.f16,
     this.cacheTypeV = KvCacheType.f16,
     this.useMmap = true,
+    this.preloadWithLazyNgram = false,
     this.lazyMode = LlamaLazyMode.auto,
     this.customArgs = '',
     this.customEnvironment = '',
@@ -113,6 +114,7 @@ class ServerLaunchSettings {
   final KvCacheType cacheTypeK;
   final KvCacheType cacheTypeV;
   final bool useMmap;
+  final bool preloadWithLazyNgram;
   final LlamaLazyMode lazyMode;
   final String customArgs;
   final String customEnvironment;
@@ -143,6 +145,7 @@ class ServerLaunchSettings {
     KvCacheType? cacheTypeK,
     KvCacheType? cacheTypeV,
     bool? useMmap,
+    bool? preloadWithLazyNgram,
     LlamaLazyMode? lazyMode,
     String? customArgs,
     String? customEnvironment,
@@ -170,6 +173,7 @@ class ServerLaunchSettings {
       cacheTypeK: cacheTypeK ?? this.cacheTypeK,
       cacheTypeV: cacheTypeV ?? this.cacheTypeV,
       useMmap: useMmap ?? this.useMmap,
+      preloadWithLazyNgram: preloadWithLazyNgram ?? this.preloadWithLazyNgram,
       lazyMode: lazyMode ?? this.lazyMode,
       customArgs: customArgs ?? this.customArgs,
       customEnvironment: customEnvironment ?? this.customEnvironment,

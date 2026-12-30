@@ -67,6 +67,8 @@ Choose Hugging Face in **Discover** and search for [unsloth/Qwen4-35B-A3B-GGUF](
 
 Under **Server config → Advanced**, turn on **Use mmap**, set **Load on demand from SSD**, then reload the model. **Auto** reads supported tensors on demand only above 4 GiB. **Enable** reads rows of the Qwen4 n-gram table as needed. **Disable** increases resident memory requirements. Reads use the storage holding the imported files, typically internal flash on Android. Other weights and the KV cache still need RAM. Start with CPU and a short context.
 
+For Qwen4, **Preload weights and read n-grams on demand (experimental)** loads the main weights into RAM on CPU and reads the n-gram table from the GGUF as needed. This global llama.cpp option is off by default. It overrides the two settings above until you turn it off. Reload the model after changing it. The weights are not locked in RAM. Android may swap pages or stop the server if memory runs low.
+
 ### Use offline speech
 
 1. Open **Voice Workshop** from the sidebar, then open **Speech models** and install a transcription or speech synthesis model through **Discover**.

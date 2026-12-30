@@ -1427,5 +1427,7 @@
       }
     }
   },
-  "chatSpeedUnavailable": "暂无"
+  "chatSpeedUnavailable": "暂无",
+  "serverConfigPreloadWithLazyNgram": "主体载入内存，n-gram 按需读取（实验）",
+  "serverConfigPreloadWithLazyNgramSubtitle": "重新加载后，模型主体不再使用 mmap，Qwen4 的 n-gram 表仍从文件按需读取。内存不足时系统可能终止服务。关闭后恢复原设置。"
 }

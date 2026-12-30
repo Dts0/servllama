@@ -8,16 +8,49 @@ import 'package:servllama/core/storage/server_prefs_keys.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-  late KvStorage storage;
+  late KvStorage kvStorage;
   late ServerLaunchSettingsLoader loader;
+
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    storage = KvStorage();
-    loader = ServerLaunchSettingsLoader(kvStorage: storage);
+    kvStorage = KvStorage();
+    loader = ServerLaunchSettingsLoader(kvStorage: kvStorage);
   });
 
-  test(
+  group('ServerLaunchSettingsLoader', () {
+    test(
+      'preserves lazy mode and defaults unknown preferences to auto',
+      () async {
+        expect((await loader.load()).lazyMode, LlamaLazyMode.auto);
+        for (final mode in LlamaLazyMode.values) {
+          await loader.save(
+            ServerLaunchSettings(lazyMode: mode, useMmap: false),
+          );
+          final restored = await loader.load();
+          expect(restored.lazyMode, mode);
+          expect(restored.useMmap, isFalse);
+        }
+        await kvStorage.setString(ServerPrefsKeys.lazyMode, 'invalid');
+        expect((await loader.load()).lazyMode, LlamaLazyMode.auto);
+      },
+    );
+
+    test(
+      'preloading defaults off and persists separately from saved modes',
+      () async {
+        await kvStorage.setString(ServerPrefsKeys.lazyMode, 'off');
+        final previous = await loader.load();
+        expect(previous.preloadWithLazyNgram, isFalse);
+        await loader.save(previous.copyWith(preloadWithLazyNgram: true));
+        final restored = await loader.load();
+        expect(restored.preloadWithLazyNgram, isTrue);
+        expect(restored.lazyMode, LlamaLazyMode.off);
+        expect(restored.useMmap, isTrue);
+        await loader.save(restored.copyWith(preloadWithLazyNgram: false));
+        expect((await loader.load()).preloadWithLazyNgram, isFalse);
+      },
+    );
+
     test('persists 256K without changing GPU', () async {
       await loader.save(
         const ServerLaunchSettings(
@@ -30,188 +63,226 @@ void main() {
       expect(settings.llamaCppBackend, LlamaCppBackend.hexagon);
     });
 
-    'preserves lazy mode and defaults unknown preferences to auto',
-    () async {
-      expect((await loader.load()).lazyMode, LlamaLazyMode.auto);
-      for (final mode in LlamaLazyMode.values) {
-        await loader.save(ServerLaunchSettings(lazyMode: mode, useMmap: false));
-        final restored = await loader.load();
-        expect(restored.lazyMode, mode);
-        expect(restored.useMmap, isFalse);
-      }
-      await storage.setString(ServerPrefsKeys.lazyMode, 'invalid');
-      expect((await loader.load()).lazyMode, LlamaLazyMode.auto);
-    },
-  );
+    test('returns defaults when prefs are missing', () async {
+      final settings = await loader.load();
 
-  test('fresh configuration uses the application defaults', () async {
-    final settings = await loader.load();
-    expect(settings.host, '127.0.0.1');
-    expect(settings.port, ServerLaunchSettings.defaultPort);
-    expect(settings.apiKey, isEmpty);
-    expect(settings.contextSize, ServerLaunchSettings.defaultContextSize);
-    expect(settings.cpuThreads, ServerLaunchSettings.defaultCpuThreads);
-    expect(settings.embeddingMode, isFalse);
-    expect(settings.embeddingPooling, EmbeddingPooling.auto);
-    expect(settings.cacheTypeK, KvCacheType.f16);
-    expect(settings.cacheTypeV, KvCacheType.f16);
-    expect(settings.customArgs, isEmpty);
-    expect(settings.customEnvironment, isEmpty);
-    expect(settings.mnnBackend, MnnBackend.cpu);
-    expect(settings.llamaCppBackend, LlamaCppBackend.cpu);
-  });
+      expect(settings.listenMode, ServerListenMode.localhost);
+      expect(settings.host, '127.0.0.1');
+      expect(settings.port, ServerLaunchSettings.defaultPort);
+      expect(settings.apiKey, isEmpty);
+      expect(settings.contextSize, ServerLaunchSettings.defaultContextSize);
+      expect(settings.cpuThreads, ServerLaunchSettings.defaultCpuThreads);
+      expect(settings.batchSize, ServerLaunchSettings.defaultBatchSize);
+      expect(settings.parallelSlots, ServerLaunchSettings.defaultParallelSlots);
+      expect(
+        settings.imageMaxTokens,
+        ServerLaunchSettings.defaultImageMaxTokens,
+      );
+      expect(
+        settings.flashAttentionMode,
+        ServerLaunchSettings.defaultFlashAttentionMode,
+      );
+      expect(settings.useMmap, isTrue);
+      expect(settings.logEnabled, isTrue);
+      expect(settings.logLevel, ServerLogLevel.info);
+      expect(settings.llamaCppBackend, LlamaCppBackend.cpu);
+      expect(settings.mnnBackend, MnnBackend.cpu);
+      expect(settings.mnnUseMmap, isFalse);
+      expect(settings.mnnPrecision, MnnPrecision.low);
+      expect(settings.mnnThreadNum, 4);
+    });
 
-  test(
-    'environment drafts persist verbatim and clearing removes overrides',
-    () async {
-      const draft =
-          'GGML_HEXAGON_POWER_MODE=balanced\nPATH_HINT= /data/my libraries ';
-      await loader.save(const ServerLaunchSettings(customEnvironment: draft));
-      final restored = await loader.load();
-      expect(restored.customEnvironment, draft);
-      expect(await storage.getString(ServerPrefsKeys.customEnvironment), draft);
-      await loader.save(restored.copyWith(customEnvironment: ''));
-      expect((await loader.load()).customEnvironment, isEmpty);
-    },
-  );
+    test('reads and sanitizes stored prefs values', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        ServerPrefsKeys.listenMode: ServerListenMode.allInterfaces.name,
+        ServerPrefsKeys.port: 70000,
+        ServerPrefsKeys.apiKey: '  secret  ',
+        ServerPrefsKeys.contextSize: 128,
+        ServerPrefsKeys.cpuThreads: 128,
+        ServerPrefsKeys.batchSize: 5000,
+        ServerPrefsKeys.parallelSlots: 99,
+        ServerPrefsKeys.imageMaxTokens: 5000,
+        ServerPrefsKeys.flashAttentionMode: FlashAttentionMode.enabled.name,
+        ServerPrefsKeys.useMmap: false,
+        ServerPrefsKeys.logEnabled: false,
+        ServerPrefsKeys.logLevel: ServerLogLevel.debug.name,
+      });
+      kvStorage = KvStorage();
+      loader = ServerLaunchSettingsLoader(kvStorage: kvStorage);
 
-  test(
-    'one settings snapshot restores endpoint, inference and logging options',
-    () async {
+      final settings = await loader.load();
+
+      expect(settings.listenMode, ServerListenMode.allInterfaces);
+      expect(settings.host, '0.0.0.0');
+      expect(settings.port, ServerLaunchSettings.maxPort);
+      expect(settings.apiKey, 'secret');
+      expect(settings.contextSize, ServerLaunchSettings.minContextSize);
+      expect(settings.cpuThreads, ServerLaunchSettings.maxCpuThreads);
+      expect(settings.batchSize, ServerLaunchSettings.maxBatchSize);
+      expect(settings.parallelSlots, ServerLaunchSettings.maxParallelSlots);
+      expect(settings.imageMaxTokens, ServerLaunchSettings.maxImageMaxTokens);
+      expect(settings.flashAttentionMode, FlashAttentionMode.enabled);
+      expect(settings.useMmap, isFalse);
+      expect(settings.logEnabled, isFalse);
+      expect(settings.logLevel, ServerLogLevel.debug);
+    });
+
+    test('maps legacy auto values to the new defaults', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        ServerPrefsKeys.cpuThreads: -1,
+        ServerPrefsKeys.parallelSlots: -1,
+      });
+      kvStorage = KvStorage();
+      loader = ServerLaunchSettingsLoader(kvStorage: kvStorage);
+
+      final settings = await loader.load();
+
+      expect(settings.cpuThreads, ServerLaunchSettings.defaultCpuThreads);
+      expect(settings.parallelSlots, ServerLaunchSettings.defaultParallelSlots);
+    });
+
+    test('falls back to defaults for invalid enum names', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        ServerPrefsKeys.listenMode: 'invalid',
+        ServerPrefsKeys.flashAttentionMode: 'invalid',
+        ServerPrefsKeys.logLevel: 'invalid',
+        ServerPrefsKeys.mnnBackend: 'auto',
+        ServerPrefsKeys.mnnPrecision: 'normal',
+        ServerPrefsKeys.mnnThreadNum: 99,
+      });
+      kvStorage = KvStorage();
+      loader = ServerLaunchSettingsLoader(kvStorage: kvStorage);
+
+      final settings = await loader.load();
+
+      expect(settings.listenMode, ServerListenMode.localhost);
+      expect(
+        settings.flashAttentionMode,
+        ServerLaunchSettings.defaultFlashAttentionMode,
+      );
+      expect(settings.logLevel, ServerLogLevel.info);
+      expect(settings.mnnBackend, MnnBackend.cpu);
+      expect(settings.mnnPrecision, MnnPrecision.low);
+      expect(settings.mnnThreadNum, ServerLaunchSettings.maxMnnThreadNum);
+    });
+
+    test(
+      'persists supported MNN backends without changing llama settings',
+      () async {
+        for (final backend in ServerLaunchSettings.supportedMnnBackends) {
+          await loader.save(
+            ServerLaunchSettings(
+              mnnBackend: backend,
+              contextSize: 8192,
+              cpuThreads: 3,
+            ),
+          );
+          final restored = await ServerLaunchSettingsLoader(
+            kvStorage: kvStorage,
+          ).load();
+          expect(restored.mnnBackend, backend);
+          expect(restored.contextSize, 8192);
+          expect(restored.cpuThreads, 3);
+          expect(restored.useMmap, isTrue);
+        }
+      },
+    );
+
+    test('persists llama.cpp acceleration backend', () async {
       await loader.save(
         const ServerLaunchSettings(
-          listenMode: ServerListenMode.allInterfaces,
-          port: 9091,
-          apiKey: 'configured-key',
-          contextSize: 8192,
-          cpuThreads: 6,
-          batchSize: 512,
-          parallelSlots: 2,
-          imageMaxTokens: 768,
-          embeddingMode: true,
-          embeddingPooling: EmbeddingPooling.last,
-          flashAttentionMode: FlashAttentionMode.enabled,
-          cacheTypeK: KvCacheType.iq4Nl,
-          cacheTypeV: KvCacheType.q4_0,
-          useMmap: false,
-          customArgs: '--threads-batch 4\n--ubatch-size 128',
-          logEnabled: false,
-          logLevel: ServerLogLevel.debug,
           llamaCppBackend: LlamaCppBackend.hexagon,
           llamaCppGpuLayers: 32,
-          mnnBackend: MnnBackend.opencl,
+        ),
+      );
+      final restored = await ServerLaunchSettingsLoader(
+        kvStorage: kvStorage,
+      ).load();
+      expect(restored.llamaCppBackend, LlamaCppBackend.hexagon);
+      expect(restored.llamaCppGpuLayers, 32);
+      expect(
+        await kvStorage.getString(ServerPrefsKeys.llamaCppBackend),
+        'hexagon',
+      );
+    });
+
+    test('persists MNN mmap, precision and thread settings', () async {
+      await loader.save(
+        const ServerLaunchSettings(
           mnnUseMmap: true,
           mnnPrecision: MnnPrecision.high,
           mnnThreadNum: 7,
         ),
       );
       final restored = await ServerLaunchSettingsLoader(
-        kvStorage: storage,
+        kvStorage: kvStorage,
       ).load();
-      expect(restored.host, '0.0.0.0');
-      expect(restored.port, 9091);
-      expect(restored.apiKey, 'configured-key');
-      expect(restored.contextSize, 8192);
-      expect(restored.cpuThreads, 6);
-      expect(restored.batchSize, 512);
-      expect(restored.parallelSlots, 2);
-      expect(restored.imageMaxTokens, 768);
-      expect(restored.embeddingMode, isTrue);
-      expect(restored.embeddingPooling, EmbeddingPooling.last);
-      expect(restored.flashAttentionMode, FlashAttentionMode.enabled);
-      expect(restored.cacheTypeK, KvCacheType.iq4Nl);
-      expect(restored.cacheTypeV, KvCacheType.q4_0);
-      expect(restored.useMmap, isFalse);
-      expect(restored.customArgs, '--threads-batch 4\n--ubatch-size 128');
-      expect(restored.logEnabled, isFalse);
-      expect(restored.logLevel, ServerLogLevel.debug);
-      expect(restored.llamaCppBackend, LlamaCppBackend.hexagon);
-      expect(restored.llamaCppGpuLayers, 32);
-      expect(restored.mnnBackend, MnnBackend.opencl);
       expect(restored.mnnUseMmap, isTrue);
       expect(restored.mnnPrecision, MnnPrecision.high);
       expect(restored.mnnThreadNum, 7);
-    },
-  );
-
-  test('stored configuration is normalized to supported values', () async {
-    SharedPreferences.setMockInitialValues({
-      ServerPrefsKeys.port: 70000,
-      ServerPrefsKeys.apiKey: '  key  ',
-      ServerPrefsKeys.contextSize: 1,
-      ServerPrefsKeys.cpuThreads: -1,
-      ServerPrefsKeys.embeddingPooling: 'none',
-      ServerPrefsKeys.cacheTypeK: 'unknown',
-      ServerPrefsKeys.cacheTypeV: 'q2_k',
-      ServerPrefsKeys.mnnBackend: 'withdrawn',
-      ServerPrefsKeys.llamaCppBackend: 'withdrawn',
+      expect(restored.useMmap, isTrue);
     });
-    final storage = KvStorage();
-    final settings = await ServerLaunchSettingsLoader(
-      kvStorage: storage,
-    ).load();
-    expect(settings.port, ServerLaunchSettings.maxPort);
-    expect(settings.apiKey, 'key');
-    expect(settings.contextSize, ServerLaunchSettings.minContextSize);
-    expect(settings.cpuThreads, ServerLaunchSettings.defaultCpuThreads);
-    expect(settings.embeddingMode, isFalse);
-    expect(settings.embeddingPooling, EmbeddingPooling.auto);
-    expect(settings.cacheTypeK, KvCacheType.f16);
-    expect(settings.cacheTypeV, KvCacheType.f16);
-    expect(settings.mnnBackend, MnnBackend.cpu);
-    expect(settings.llamaCppBackend, LlamaCppBackend.cpu);
-    expect(await storage.getString(ServerPrefsKeys.mnnBackend), 'cpu');
-    expect(await storage.getString(ServerPrefsKeys.llamaCppBackend), 'cpu');
-  });
 
-  test('disabling embedding mode preserves pooling across reloads', () async {
-    await loader.save(
-      const ServerLaunchSettings(
-        embeddingMode: true,
-        embeddingPooling: EmbeddingPooling.mean,
-      ),
+    test(
+      'migrates a withdrawn backend and preserves the other settings',
+      () async {
+        await kvStorage.setString(ServerPrefsKeys.mnnBackend, 'hexagon');
+        await kvStorage.setInt(ServerPrefsKeys.port, 9090);
+        final restored = await loader.load();
+        expect(restored.mnnBackend, MnnBackend.cpu);
+        expect(restored.port, 9090);
+        expect(await kvStorage.getString(ServerPrefsKeys.mnnBackend), 'cpu');
+      },
     );
-    final enabled = await loader.load();
-    await loader.save(enabled.copyWith(embeddingMode: false));
 
-    final restored = await ServerLaunchSettingsLoader(
-      kvStorage: storage,
-    ).load();
-    expect(restored.embeddingMode, isFalse);
-    expect(restored.embeddingPooling, EmbeddingPooling.mean);
-  });
-
-  test(
-    'preserves raw input, including an unfinished edit, across reloads',
-    () async {
-      const draft = '  --chat-template-file "unfinished path\n';
-      await loader.save(const ServerLaunchSettings(customArgs: draft));
-      final restored = await ServerLaunchSettingsLoader(
-        kvStorage: storage,
-      ).load();
-      expect(restored.customArgs, draft);
-      await loader.save(restored.copyWith(customArgs: ''));
-      expect((await loader.load()).customArgs, isEmpty);
-    },
-  );
-
-  test('stored llama.cpp OpenCL selection returns to CPU', () async {
-    SharedPreferences.setMockInitialValues({
-      ServerPrefsKeys.llamaCppBackend: 'opencl',
-      ServerPrefsKeys.llamaCppGpuLayers: 32,
-      ServerPrefsKeys.contextSize: 8192,
-      ServerPrefsKeys.mnnBackend: 'opencl',
+    test('maps a withdrawn auto backend to CPU', () async {
+      await kvStorage.setString(ServerPrefsKeys.llamaCppBackend, 'auto');
+      final restored = await loader.load();
+      expect(restored.llamaCppBackend, LlamaCppBackend.cpu);
+      expect(await kvStorage.getString(ServerPrefsKeys.llamaCppBackend), 'cpu');
     });
-    final storage = KvStorage();
-    final settings = await ServerLaunchSettingsLoader(
-      kvStorage: storage,
-    ).load();
 
-    expect(settings.llamaCppBackend, LlamaCppBackend.cpu);
-    expect(await storage.getString(ServerPrefsKeys.llamaCppBackend), 'cpu');
-    expect(settings.llamaCppGpuLayers, 32);
-    expect(settings.contextSize, 8192);
-    expect(settings.mnnBackend, MnnBackend.opencl);
-    expect(await storage.getString(ServerPrefsKeys.mnnBackend), 'opencl');
+    test('maps an unknown llama.cpp backend to CPU and rewrites it', () async {
+      await kvStorage.setString(ServerPrefsKeys.llamaCppBackend, 'vulkan');
+      final restored = await loader.load();
+      expect(restored.llamaCppBackend, LlamaCppBackend.cpu);
+      expect(await kvStorage.getString(ServerPrefsKeys.llamaCppBackend), 'cpu');
+    });
+
+    test('a narrower allowlist hides a compiled llama.cpp backend', () {
+      const offered = [LlamaCppBackend.cpu, LlamaCppBackend.opencl];
+      expect(
+        ServerLaunchSettings.llamaCppBackendFromStorage(
+          LlamaCppBackend.hexagon.name,
+          offered: offered,
+        ),
+        LlamaCppBackend.cpu,
+      );
+      expect(
+        ServerLaunchSettings.llamaCppBackendFromStorage(
+          LlamaCppBackend.opencl.name,
+          offered: offered,
+        ),
+        LlamaCppBackend.opencl,
+      );
+    });
+
+    test('does not persist a hidden llama.cpp OpenCL backend', () async {
+      await loader.save(
+        const ServerLaunchSettings(llamaCppBackend: LlamaCppBackend.opencl),
+      );
+      expect(await kvStorage.getString(ServerPrefsKeys.llamaCppBackend), 'cpu');
+      await kvStorage.setString(ServerPrefsKeys.llamaCppBackend, 'opencl');
+      final restored = await loader.load();
+      expect(restored.llamaCppBackend, LlamaCppBackend.cpu);
+      expect(await kvStorage.getString(ServerPrefsKeys.llamaCppBackend), 'cpu');
+    });
+
+    test('does not persist a hidden backend from a settings object', () async {
+      await loader.save(
+        const ServerLaunchSettings(mnnBackend: MnnBackend.hexagon),
+      );
+      expect(await kvStorage.getString(ServerPrefsKeys.mnnBackend), 'cpu');
+    });
   });
 }

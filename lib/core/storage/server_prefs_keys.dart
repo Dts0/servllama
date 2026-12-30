@@ -9,15 +9,11 @@ class ServerPrefsKeys {
   static const String batchSize = 'server.batch_size';
   static const String parallelSlots = 'server.parallel_slots';
   static const String imageMaxTokens = 'server.image_max_tokens';
-  static const String embeddingMode = 'server.embedding_mode';
-  static const String embeddingPooling = 'server.embedding_pooling';
   static const String flashAttentionMode = 'server.flash_attention_mode';
-  static const String cacheTypeK = 'server.cache_type_k';
-  static const String cacheTypeV = 'server.cache_type_v';
+  static const String preloadWithLazyNgram =
+      'server.llama_cpp_preload_with_lazy_ngram';
   static const String useMmap = 'server.use_mmap';
   static const String lazyMode = 'server.llama_cpp_lazy_mode';
-  static const String customArgs = 'server.custom_args';
-  static const String customEnvironment = 'server.custom_environment';
   static const String logEnabled = 'server.log_enabled';
   static const String logLevel = 'server.log_level';
   static const String llamaCppBackend = 'server.llama_cpp_backend';

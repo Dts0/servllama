@@ -70,19 +70,20 @@ class ServerLaunchArgsBuilder {
         ..add('--mmproj')
         ..add(mmprojPath);
     }
-    if (!settings.useMmap) {
-      // Lazy tensors can still be mapped independently of the main weights.
-      args.addAll(['--load-mode', 'none', '--lazy-mode', 'off']);
-    } else if (settings.lazyMode == LlamaLazyMode.on) {
+    // Lazy tensors can be mapped independently of the main weights.
+    if (settings.preloadWithLazyNgram ||
+        (settings.useMmap && settings.lazyMode == LlamaLazyMode.on)) {
       // Keep the n-gram table file-backed even when layers run on a device.
       args.addAll([
         '--load-mode',
-        'mmap',
+        settings.preloadWithLazyNgram ? 'none' : 'mmap',
         '--lazy-mode',
         'on',
         '--override-tensor',
         'per_layer_token_embd=CPU',
       ]);
+    } else if (!settings.useMmap) {
+      args.addAll(['--load-mode', 'none', '--lazy-mode', 'off']);
     } else if (settings.lazyMode == LlamaLazyMode.off) {
       args.addAll(['--lazy-mode', 'off']);
     }

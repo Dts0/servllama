@@ -3431,4 +3431,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatSpeedUnavailable => 'Unavailable';
+
+  @override
+  String get serverConfigPreloadWithLazyNgram =>
+      'Preload weights and read n-grams on demand (experimental)';
+
+  @override
+  String get serverConfigPreloadWithLazyNgramSubtitle =>
+      'On reload, the main weights load without mmap. Qwen4’s n-gram table stays file-backed. Android may stop the server if RAM runs low. Turn off to restore your previous settings.';
 }

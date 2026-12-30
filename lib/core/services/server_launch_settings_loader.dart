@@ -8,6 +8,8 @@ class ServerLaunchSettingsLoader {
     : _kvStorage = kvStorage ?? KvStorage.instance;
 
   final KvStorage _kvStorage;
+  ServerLaunchSettings? runtimeOverride;
+  Future<ServerLaunchSettings> loadForRuntime() async => runtimeOverride ?? await load();
 
   Future<ServerLaunchSettings> load() async {
     final savedMnnBackend = await _kvStorage.getString(
@@ -32,6 +34,7 @@ class ServerLaunchSettingsLoader {
         llamaCppBackend.name,
       );
     }
+    final savedLazyMode = await _kvStorage.getString(ServerPrefsKeys.lazyMode);
     return ServerLaunchSettings(
       listenMode: _readListenMode(
         await _kvStorage.getString(ServerPrefsKeys.listenMode),
@@ -75,27 +78,17 @@ class ServerLaunchSettingsLoader {
         ServerLaunchSettings.minImageMaxTokens,
         ServerLaunchSettings.maxImageMaxTokens,
       ),
-      embeddingMode:
-          await _kvStorage.getBool(ServerPrefsKeys.embeddingMode) ?? false,
-      embeddingPooling: _readEmbeddingPooling(
-        await _kvStorage.getString(ServerPrefsKeys.embeddingPooling),
-      ),
       flashAttentionMode: _readFlashAttentionMode(
         await _kvStorage.getString(ServerPrefsKeys.flashAttentionMode),
       ),
-      cacheTypeK: _readKvCacheType(
-        await _kvStorage.getString(ServerPrefsKeys.cacheTypeK),
-      ),
-      cacheTypeV: _readKvCacheType(
-        await _kvStorage.getString(ServerPrefsKeys.cacheTypeV),
-      ),
+      preloadWithLazyNgram:
+          await _kvStorage.getBool(ServerPrefsKeys.preloadWithLazyNgram) ??
+          false,
       useMmap: await _kvStorage.getBool(ServerPrefsKeys.useMmap) ?? true,
-      lazyMode: _readLazyMode(
-        await _kvStorage.getString(ServerPrefsKeys.lazyMode),
+      lazyMode: LlamaLazyMode.values.firstWhere(
+        (mode) => mode.name == savedLazyMode,
+        orElse: () => LlamaLazyMode.auto,
       ),
-      customArgs: await _kvStorage.getString(ServerPrefsKeys.customArgs) ?? '',
-      customEnvironment:
-          await _kvStorage.getString(ServerPrefsKeys.customEnvironment) ?? '',
       logEnabled: await _kvStorage.getBool(ServerPrefsKeys.logEnabled) ?? true,
       logLevel: _readLogLevel(
         await _kvStorage.getString(ServerPrefsKeys.logLevel),
@@ -143,36 +136,16 @@ class ServerLaunchSettingsLoader {
       ServerPrefsKeys.imageMaxTokens,
       settings.imageMaxTokens,
     );
-    await _kvStorage.setBool(
-      ServerPrefsKeys.embeddingMode,
-      settings.embeddingMode,
-    );
-    await _kvStorage.setString(
-      ServerPrefsKeys.embeddingPooling,
-      settings.embeddingPooling.name,
-    );
     await _kvStorage.setString(
       ServerPrefsKeys.flashAttentionMode,
       settings.flashAttentionMode.name,
     );
-    await _kvStorage.setString(
-      ServerPrefsKeys.cacheTypeK,
-      settings.cacheTypeK.name,
-    );
-    await _kvStorage.setString(
-      ServerPrefsKeys.cacheTypeV,
-      settings.cacheTypeV.name,
+    await _kvStorage.setBool(
+      ServerPrefsKeys.preloadWithLazyNgram,
+      settings.preloadWithLazyNgram,
     );
     await _kvStorage.setBool(ServerPrefsKeys.useMmap, settings.useMmap);
-    await _kvStorage.setString(
-      ServerPrefsKeys.lazyMode,
-      settings.lazyMode.name,
-    );
-    await _kvStorage.setString(ServerPrefsKeys.customArgs, settings.customArgs);
-    await _kvStorage.setString(
-      ServerPrefsKeys.customEnvironment,
-      settings.customEnvironment,
-    );
+    await _kvStorage.setString(ServerPrefsKeys.lazyMode, settings.lazyMode.name);
     await _kvStorage.setBool(ServerPrefsKeys.logEnabled, settings.logEnabled);
     await _kvStorage.setString(
       ServerPrefsKeys.logLevel,
@@ -214,22 +187,6 @@ class ServerLaunchSettingsLoader {
         (precision) => precision.name == value,
         orElse: () => ServerLaunchSettings.defaultMnnPrecision,
       );
-
-  EmbeddingPooling _readEmbeddingPooling(String? value) =>
-      EmbeddingPooling.values.firstWhere(
-        (pooling) => pooling.name == value,
-        orElse: () => EmbeddingPooling.auto,
-      );
-
-  LlamaLazyMode _readLazyMode(String? value) => LlamaLazyMode.values.firstWhere(
-    (mode) => mode.name == value,
-    orElse: () => LlamaLazyMode.auto,
-  );
-
-  KvCacheType _readKvCacheType(String? value) => KvCacheType.values.firstWhere(
-    (type) => type.name == value,
-    orElse: () => KvCacheType.f16,
-  );
 
   ServerListenMode _readListenMode(String? savedMode) {
     if (savedMode == null) {

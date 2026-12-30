@@ -93,6 +93,13 @@ for inference, and storage latency can limit generation speed. Confirm a real
 model load and generation on the target device before judging compatibility
 or performance.
 
+The experimental preload switch uses
+`--load-mode none --lazy-mode on --override-tensor per_layer_token_embd=CPU`.
+The [loader](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/src/llama-model-loader.cpp)
+can map lazy tensors independently. On CPU the main weights occupy an allocated
+buffer while the Qwen4 n-gram table remains file-backed. This does not require
+`mlock` and cannot prevent Android from swapping or killing the process.
+
 ## Optional official llama.cpp v1.2.0 prebuilts
 
 This opt-in route uses **unmodified official llama.cpp v1.2.0** artifacts.

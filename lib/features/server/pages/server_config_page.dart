@@ -334,12 +334,24 @@ class _ServerConfigViewState extends State<_ServerConfigView> {
                                     onChanged: provider.updateCacheTypeV,
                                   ),
                                   SwitchSettingTile(
-                                    title: l10n.serverConfigUseMmap,
-                                    subtitle: l10n.serverConfigUseMmapSubtitle,
-                                    value: provider.useMmap,
-                                    onChanged: provider.updateUseMmap,
+                                    title:
+                                        l10n.serverConfigPreloadWithLazyNgram,
+                                    subtitle: l10n
+                                        .serverConfigPreloadWithLazyNgramSubtitle,
+                                    value: provider.preloadWithLazyNgram,
+                                    onChanged:
+                                        provider.updatePreloadWithLazyNgram,
                                   ),
-                                  if (provider.useMmap)
+                                  if (!provider.preloadWithLazyNgram)
+                                    SwitchSettingTile(
+                                      title: l10n.serverConfigUseMmap,
+                                      subtitle:
+                                          l10n.serverConfigUseMmapSubtitle,
+                                      value: provider.useMmap,
+                                      onChanged: provider.updateUseMmap,
+                                    ),
+                                  if (!provider.preloadWithLazyNgram &&
+                                      provider.useMmap)
                                     SegmentedSetting<LlamaLazyMode>(
                                       label: l10n.serverConfigLazyMode,
                                       description:

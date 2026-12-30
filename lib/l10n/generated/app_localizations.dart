@@ -6172,6 +6172,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unavailable'**
   String get chatSpeedUnavailable;
+
+  /// No description provided for @serverConfigPreloadWithLazyNgram.
+  ///
+  /// In en, this message translates to:
+  /// **'Preload weights and read n-grams on demand (experimental)'**
+  String get serverConfigPreloadWithLazyNgram;
+
+  /// No description provided for @serverConfigPreloadWithLazyNgramSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'On reload, the main weights load without mmap. Qwen4’s n-gram table stays file-backed. Android may stop the server if RAM runs low. Turn off to restore your previous settings.'**
+  String get serverConfigPreloadWithLazyNgramSubtitle;
 }
 
 class _AppLocalizationsDelegate

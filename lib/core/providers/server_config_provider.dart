@@ -2,19 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:mnn_engine/mnn_engine.dart';
-import 'package:servllama/core/errors/model_operation_exception.dart';
 import 'package:servllama/core/logging/app_logger.dart';
 import 'package:servllama/core/models/llama_cpp_backend.dart';
-import 'package:servllama/core/models/model_descriptor.dart';
 import 'package:servllama/core/models/server_launch_settings.dart';
-import 'package:servllama/core/repositories/local_model_repository.dart';
 import 'package:servllama/core/services/app_l10n_service.dart';
 import 'package:servllama/core/services/engines/mnn_backend_service.dart';
 import 'package:servllama/core/services/llama_cpp_device_probe_service.dart';
-import 'package:servllama/core/services/native_library_dir_service.dart';
-import 'package:servllama/core/services/server_custom_args_parser.dart';
-import 'package:servllama/core/services/server_environment_parser.dart';
-import 'package:servllama/core/services/server_launch_args_builder.dart';
 import 'package:servllama/core/services/server_launch_settings_loader.dart';
 import 'package:servllama/core/storage/kv_storage.dart';
 
@@ -24,12 +17,7 @@ class ServerConfigProvider extends ChangeNotifier {
     KvStorage? kvStorage,
     MnnBackendService? mnnBackendService,
     LlamaCppDeviceProbeService? llamaCppDeviceProbeService,
-    LocalModelRepository? modelRepository,
-    NativeLibraryDirService? nativeLibraryDirService,
   }) : _mnnBackendService = mnnBackendService ?? MnnBackendService(),
-       _modelRepository = modelRepository ?? LocalModelRepository(),
-       _nativeLibraryDirService =
-           nativeLibraryDirService ?? NativeLibraryDirService(),
        _llamaCppDeviceProbeService =
            llamaCppDeviceProbeService ?? LlamaCppDeviceProbeService(),
        _settingsLoader =
@@ -41,8 +29,6 @@ class ServerConfigProvider extends ChangeNotifier {
   final ServerLaunchSettingsLoader _settingsLoader;
   final MnnBackendService _mnnBackendService;
   final LlamaCppDeviceProbeService _llamaCppDeviceProbeService;
-  final LocalModelRepository _modelRepository;
-  final NativeLibraryDirService _nativeLibraryDirService;
   StreamSubscription<MnnBackend?>? _mnnBackendSubscription;
   List<MnnBackendCapability> _mnnCapabilities = const [];
   MnnBackend? _activeMnnBackend;
@@ -77,33 +63,10 @@ class ServerConfigProvider extends ChangeNotifier {
   int get batchSize => _settings.batchSize;
   int get parallelSlots => _settings.parallelSlots;
   int get imageMaxTokens => _settings.imageMaxTokens;
-  bool get embeddingMode => _settings.embeddingMode;
-  EmbeddingPooling get embeddingPooling => _settings.embeddingPooling;
   FlashAttentionMode get flashAttentionMode => _settings.flashAttentionMode;
-  KvCacheType get cacheTypeK => _settings.cacheTypeK;
-  KvCacheType get cacheTypeV => _settings.cacheTypeV;
-  bool get useMmap => _settings.useMmap;
   LlamaLazyMode get lazyMode => _settings.lazyMode;
-  String get customArgs => _settings.customArgs;
-  String get customEnvironment => _settings.customEnvironment;
-  ServerEnvironmentException? get customEnvironmentError {
-    try {
-      const ServerEnvironmentParser().parse(customEnvironment);
-      return null;
-    } on ServerEnvironmentException catch (error) {
-      return error;
-    }
-  }
-
-  ServerCustomArgsException? get customArgsError {
-    try {
-      const ServerCustomArgsParser().parse(customArgs);
-      return null;
-    } on ServerCustomArgsException catch (error) {
-      return error;
-    }
-  }
-
+  bool get preloadWithLazyNgram => _settings.preloadWithLazyNgram;
+  bool get useMmap => _settings.useMmap;
   bool get logEnabled => _settings.logEnabled;
   ServerLogLevel get logLevel => _settings.logLevel;
   LlamaCppBackend get llamaCppBackend => _settings.llamaCppBackend;
@@ -259,81 +222,20 @@ class ServerConfigProvider extends ChangeNotifier {
     );
   }
 
-  Future<void> updateEmbeddingMode(bool value) {
-    return _apply(_settings.copyWith(embeddingMode: value));
-  }
-
-  Future<void> updateEmbeddingPooling(EmbeddingPooling value) {
-    return _apply(_settings.copyWith(embeddingPooling: value));
-  }
-
   Future<void> updateFlashAttentionMode(FlashAttentionMode value) {
     return _apply(_settings.copyWith(flashAttentionMode: value));
-  }
-
-  Future<void> updateCacheTypeK(KvCacheType value) {
-    return _apply(_settings.copyWith(cacheTypeK: value));
-  }
-
-  Future<void> updateCacheTypeV(KvCacheType value) {
-    return _apply(_settings.copyWith(cacheTypeV: value));
-  }
-
-  Future<void> updateUseMmap(bool value) {
-    return _apply(_settings.copyWith(useMmap: value));
   }
 
   Future<void> updateLazyMode(LlamaLazyMode value) {
     return _apply(_settings.copyWith(lazyMode: value));
   }
 
-  Future<void> updateCustomEnvironment(String value) =>
-      _apply(_settings.copyWith(customEnvironment: value));
-
-  Future<void> updateCustomArgs(String value) {
-    return _apply(_settings.copyWith(customArgs: value));
+  Future<void> updatePreloadWithLazyNgram(bool value) {
+    return _apply(_settings.copyWith(preloadWithLazyNgram: value));
   }
 
-  /// Builds a preview from current edits without starting or probing a process.
-  Future<String> buildLlamaCppCommandPreview(String? modelId) async {
-    final settings = _settings;
-    final probe = _llamaCppProbe;
-    final selectedBackend = ServerLaunchSettings.llamaCppBackendFromStorage(
-      settings.llamaCppBackend.name,
-    );
-    final backend = _llamaCppBackendsResolved
-        ? probe.resolve(selectedBackend)
-        : selectedBackend;
-    // Report incomplete drafts before looking up model/platform information.
-    const ServerCustomArgsParser().parse(settings.customArgs);
-    final environment = const ServerEnvironmentParser().parse(
-      settings.customEnvironment,
-    );
-    ModelDescriptor? model;
-    if (modelId != null) {
-      model = (await _modelRepository.listModels())
-          .where((model) => model.modelName == modelId)
-          .firstOrNull;
-      if (model == null) {
-        throw const ModelOperationException(
-          ModelOperationErrorCode.modelNotFound,
-        );
-      }
-    }
-    final nativeDir = await _nativeLibraryDirService.getNativeLibraryDir();
-    final arguments = const ServerLaunchArgsBuilder().build(
-      settings,
-      modelPath: model?.storedFilePath ?? '<model-path>',
-      modelAlias: model?.modelName ?? '<model-name>',
-      mmprojPath: model?.activeMmprojFilePath,
-      offloadBackend: backend,
-      offloadDeviceName: probe.deviceNameFor(backend),
-    );
-    return ServerLaunchArgsBuilder.formatCommand(
-      '$nativeDir/libllama-server.so',
-      arguments,
-      environment: environment,
-    );
+  Future<void> updateUseMmap(bool value) {
+    return _apply(_settings.copyWith(useMmap: value));
   }
 
   Future<void> updateLogEnabled(bool value) {
@@ -371,30 +273,25 @@ class ServerConfigProvider extends ChangeNotifier {
 
   Future<void> loadLlamaCppBackends({
     bool force = false,
-    bool allowNativeProbe = true,
+    bool allowProcess = true,
   }) async {
     if (_loadingLlamaCppBackends || _disposed) return;
-    if (!allowNativeProbe &&
-        (_llamaCppDeviceProbeService.cached == null || force)) {
+    if (!allowProcess && _llamaCppDeviceProbeService.cached == null && !force) {
       return;
     }
     _loadingLlamaCppBackends = true;
     _llamaCppBackendError = null;
     notifyListeners();
     try {
-      _llamaCppProbe = await _llamaCppDeviceProbeService.probe(
-        force: force,
-        environment: const ServerEnvironmentParser().parse(customEnvironment),
-      );
+      _llamaCppProbe = await _llamaCppDeviceProbeService.probe(force: force);
       _llamaCppBackendError = _llamaCppProbe.error;
     } catch (error) {
       _llamaCppProbe = LlamaCppDeviceProbeResult.cpuOnly;
-      _llamaCppBackendError = error.runtimeType.toString();
-      AppLogger.instance.event(
-        'llama.jni.probe_failed',
+      _llamaCppBackendError = error.toString();
+      AppLogger.instance.warning(
+        'llama.cpp backend probe failed: $error',
         channel: LogChannel.engine,
-        level: LogLevel.warning,
-        fields: AppLogger.errorFields(error),
+        inMemory: true,
       );
     } finally {
       _loadingLlamaCppBackends = false;
@@ -558,15 +455,10 @@ class ServerConfigProvider extends ChangeNotifier {
         a.batchSize == b.batchSize &&
         a.parallelSlots == b.parallelSlots &&
         a.imageMaxTokens == b.imageMaxTokens &&
-        a.embeddingMode == b.embeddingMode &&
-        a.embeddingPooling == b.embeddingPooling &&
         a.flashAttentionMode == b.flashAttentionMode &&
-        a.cacheTypeK == b.cacheTypeK &&
-        a.cacheTypeV == b.cacheTypeV &&
+        a.preloadWithLazyNgram == b.preloadWithLazyNgram &&
         a.useMmap == b.useMmap &&
         a.lazyMode == b.lazyMode &&
-        a.customArgs == b.customArgs &&
-        a.customEnvironment == b.customEnvironment &&
         a.logEnabled == b.logEnabled &&
         a.logLevel == b.logLevel &&
         a.llamaCppBackend == b.llamaCppBackend &&
