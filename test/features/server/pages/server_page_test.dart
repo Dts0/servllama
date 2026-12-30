@@ -532,6 +532,7 @@ class _ControllableLlamaServerService implements LlamaServerService {
   Future<bool> startServer({
     List<String>? args,
     LlamaCppBackend backend = LlamaCppBackend.cpu,
+    bool useNativeRuntime = true,
     Map<String, String> environment = const {},
   }) async {
     final started = await (startCompleter?.future ?? Future<bool>.value(true));
@@ -555,6 +556,7 @@ class _FailingLlamaServerService extends _ControllableLlamaServerService {
   Future<bool> startServer({
     List<String>? args,
     LlamaCppBackend backend = LlamaCppBackend.cpu,
+    bool useNativeRuntime = true,
     Map<String, String> environment = const {},
   }) async => false;
 }

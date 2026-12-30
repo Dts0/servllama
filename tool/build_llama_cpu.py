@@ -16,12 +16,14 @@ REPOSITORY = "https://github.com/ggml-org/llama.cpp"
 PATCH = ROOT / "patches/llama.cpp/0002-partial-preload.patch"
 NDK = "27.0.12077973"
 CMAKE = "3.22.1"
-CPU_VERSION = VERSION + "+hot-experts"
+CPU_BUILD_SUFFIX = "expert-debug"
+CPU_VERSION = f"{VERSION}+{CPU_BUILD_SUFFIX}"
 CPU_SPEC = {"required": (CORE - {"libggml-rpc.so"}) | CPU_VARIANTS,
             "minSdk": 28, "external": set()}
 MARKERS = {
     "libllama-common.so": b"ServLlama: --preload-mib --hot-experts",
-    "libllama.so": b"hot experts:",
+    "libllama.so": b"hot experts: preload layer=",
+    "libllama-server-impl.so": b"compare first32=",
 }
 
 
@@ -40,7 +42,7 @@ def package(payload, root=ROOT):
     records = verify_files(payload, CPU_SPEC)
     for name, marker in MARKERS.items():
         if marker not in payload[name][1]:
-            raise ValueError(f"{name}: missing hot-expert support")
+            raise ValueError(f"{name}: missing hot-expert debug support")
     manifest = {
         **provenance(), "libraries": records,
         "license": {"asset": "assets/licenses/llama-cpp-native.txt",
@@ -73,7 +75,7 @@ def build(work, sdk, jobs):
         "-DGGML_NATIVE=OFF", "-DGGML_CPU_ALL_VARIANTS=ON", "-DGGML_OPENMP=OFF",
         "-DLLAMA_BUILD_TESTS=OFF", "-DLLAMA_BUILD_EXAMPLES=OFF", "-DLLAMA_BUILD_APP=OFF",
         "-DLLAMA_OPENSSL=OFF", "-DLLAMA_BUILD_UI=OFF", "-DLLAMA_USE_PREBUILT_UI=OFF",
-        f"-DLLAMA_BUILD_NUMBER={BUILD[1:]}", f"-DLLAMA_BUILD_COMMIT={COMMIT[:9]}-hot-experts",
+        f"-DLLAMA_BUILD_NUMBER={BUILD[1:]}", f"-DLLAMA_BUILD_COMMIT={COMMIT[:9]}-{CPU_BUILD_SUFFIX}",
     ], check=True)
     subprocess.run([cmake, "--build", out, "--target", "llama-server", "--parallel", str(jobs)],
                    check=True)

@@ -14,14 +14,18 @@ HARNESS = r"""
 #include <cstddef>
 #include <cstdint>
 
+#define LLAMA_API
+struct llama_context;
+struct llama_batch_ext;
 #define GGML_ASSERT assert
 #define GGML_PAD(n, a) (((n) + (a) - 1) & ~((a) - 1))
+void LLAMA_LOG_DEBUG(const char *, ...) {}
 void LLAMA_LOG_INFO(const char *, ...) {}
 void LLAMA_LOG_WARN(const char *, ...) {}
 int64_t ggml_time_us() { return 1; }
 
 struct ggml_tensor {
-    void *view_src = nullptr, *data = nullptr, *extra = nullptr;
+    void *buffer = nullptr, *view_src = nullptr, *data = nullptr, *extra = nullptr;
     int flags = 0;
     const char *name = "bank";
     int64_t ne[4] = {1, 1, 3, 1};
@@ -54,6 +58,10 @@ void check(size_t budget, size_t used, std::array<int, 5> offsets, bool collect 
     assert(hot.plan(budget) == used);
     alignas(8) char resident[40], mapped[5][18];
     hot.bind(resident, used, 8);
+    if (collect) { // Cold start. One complete preloaded bank group and one partial.
+        t[0].buffer = t[1].buffer = t[2].buffer = t[3].buffer = resident;
+    }
+    hot.finalize(8);
     for (int b = 0; b < 5; ++b) {
         t[b].data = mapped[b];
         auto *bank = servllama_bank(&t[b]);
@@ -67,12 +75,23 @@ void check(size_t budget, size_t used, std::array<int, 5> offsets, bool collect 
     if (collect) {
         auto *split = servllama_bank(&t[0]), *fused = servllama_bank(&t[3]);
         const int64_t warmup[] = {100, 0, 0}, first[] = {1, 4, 0}, second[] = {0, 1, 9};
-        split->record(split->user, warmup, 3);
+        int32_t picked[] = {0, 1, 2};
+        ggml_tensor ids;
+        ids.data = picked;
+        ids.ne[0] = 3;
+        ids.nb[0] = sizeof(int32_t);
+        servllama_hit cells[2];
+        servllama_trace trace(cells, 1, 2);
+        trace.map_rows({0}, nullptr);
+        split->record(split->user, warmup, 3, &ids);
+        assert(cells[0].routes == 0);
         hot.checkpoint(true);
         assert(access("model.gguf.experts.bin", F_OK) != 0);
         hot.start();
-        split->record(split->user, first, 3);
-        fused->record(fused->user, second, 3);
+        split->record(split->user, first, 3, &ids);
+        fused->record(fused->user, second, 3, &ids);
+        assert(cells[0].routes == 3 && cells[0].hits == 3);
+        assert(cells[1].routes == 3 && cells[1].hits == 0);
         hot.checkpoint(true);
         servllama_profile saved({"model.gguf"}, 2, 3);
         assert(saved.count(0, 0) == 1 && saved.count(0, 1) == 4 && saved.count(1, 2) == 9);
@@ -100,7 +119,7 @@ class HotExpertsTest(unittest.TestCase):
             root = Path(work)
             subprocess.run(["git", "apply", "--include=src/servllama-*.h",
                             "--include=ggml/include/servllama-experts.h", PATCH], cwd=root, check=True)
-            for name in ("llama-impl.h", "llama-model.h", "llama-model-loader.h", "ggml.h", "model.gguf"):
+            for name in ("llama.h", "llama-impl.h", "llama-model.h", "llama-model-loader.h", "ggml.h", "model.gguf"):
                 (root / name).touch()
             subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-pthread",
                             "-I.", "-Isrc", "-Iggml/include", "-x", "c++", "-", "-o", "test"],

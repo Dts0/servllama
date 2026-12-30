@@ -68,7 +68,7 @@ index 84b507d..a7467bb 100644
 
 diff --git a/ggml/include/servllama-experts.h b/ggml/include/servllama-experts.h
 new file mode 100644
-index 0000000..542144f
+index 0000000..682c152
 --- /dev/null
 +++ b/ggml/include/servllama-experts.h
 @@ -0,0 +1,22 @@
@@ -83,7 +83,7 @@ index 0000000..542144f
 +struct servllama_expert_bank {
 +    char ** slices;
 +    void * user;
-+    void (*record)(void * user, const int64_t * counts, uint32_t n);
++    void (*record)(void * user, const int64_t * counts, uint32_t n, const struct ggml_tensor * ids);
 +};
 +
 +static inline struct servllama_expert_bank * servllama_bank(const struct ggml_tensor * t) {
@@ -95,7 +95,7 @@ index 0000000..542144f
 +    return bank && bank->slices[id] ? bank->slices[id] : (const char *) t->data + id * t->nb[2];
 +}
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
-index 425aaf3..3cf8979 100644
+index 425aaf3..bf94628 100644
 --- a/ggml/src/ggml-cpu/ggml-cpu.c
 +++ b/ggml/src/ggml-cpu/ggml-cpu.c
 @@ -4,8 +4,9 @@
@@ -118,7 +118,7 @@ index 425aaf3..3cf8979 100644
 +        // has already counted every routed row, including batched prompts.
 +        const struct servllama_expert_bank * bank = servllama_bank(src0);
 +        if (bank && bank->record) {
-+            bank->record(bank->user, matrix_row_counts, (uint32_t) n_as);
++            bank->record(bank->user, matrix_row_counts, (uint32_t) n_as, ids);
 +        }
      }
 
@@ -199,6 +199,48 @@ index 3fb2bb3..fad8113 100644
                       struct llama_model * model,
              struct llama_context_params   params);
 
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index c556c7f..89545b1 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -4,8 +4,9 @@
+ #include "llama-arch.h"
+ #include "llama-graph.h"
+ #include "llama-impl.h"
+ #include "llama-batch.h"
++#include "servllama-routes.h"
+ #include "llama-io.h"
+ #include "llama-memory.h"
+ #include "llama-mmap.h"
+ #include "llama-model.h"
+@@ -2612,8 +2613,12 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+         }
+
+         ggml_status status;
+
++        if (auto * trace = servllama_trace::current) {
++            GGML_ASSERT(ubatch.data && ubatch.data->batch_idxs.size() == ubatch.n_tokens);
++            trace->map_rows(ubatch.data->batch_idxs, ubatch.output);
++        }
+         const auto * res = process_ubatch(ubatch, ctx_type_to_graph_type(cparams.ctx_type), mctx.get(), status);
+
+         if (!res) {
+             // the last ubatch failed or was aborted -> remove all positions of that ubatch from the memory module
+@@ -5442,8 +5447,14 @@ void llama_opt_epoch(
+         callback_train,
+         callback_eval);
+ }
+
++int32_t servllama_decode_traced(llama_context * ctx, llama_batch_ext * batch,
++                                servllama_hit * cells, size_t tokens, size_t layers) {
++    servllama_trace trace(cells, tokens, layers);
++    return llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
++}
++
+ int32_t llama_process(llama_context * ctx, llama_process_type type, llama_batch_ext * batch) {
+     switch (type) {
+         case LLAMA_PROCESS_TYPE_ENCODE: return ctx->encode(*batch);
+         case LLAMA_PROCESS_TYPE_DECODE: return ctx->decode(*batch);
 diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
 index d076412..77a8b89 100644
 --- a/src/llama-model-loader.cpp
@@ -272,7 +314,7 @@ index e2db739..d18cc3a 100644
      bool no_alloc;
      bool load_mtp;
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index 0cc4421..14e5c19 100644
+index 0cc4421..1442c78 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
 @@ -6,8 +6,9 @@
@@ -316,7 +358,7 @@ index 0cc4421..14e5c19 100644
      pimpl->n_elements = ml.n_elements;
      pimpl->n_bytes = ml.n_bytes;
  }
-@@ -1861,8 +1875,66 @@ void llama_model_base::load_prec_policy(llama_model_loader & ml) {
+@@ -1861,8 +1875,72 @@ void llama_model_base::load_prec_policy(llama_model_loader & ml) {
      // per-tensor activation precision policy
      prec_policy.load(ml, *this);
  }
@@ -360,6 +402,9 @@ index 0cc4421..14e5c19 100644
 +    LLAMA_LOG_INFO("%s: preload budget = %u MiB, selected %.2f MiB including %zu whole CPU tensors and %.2f MiB of expert slices (excluding lazy tensors)\n",
 +            __func__, mib, used / 1048576.0, selected.size(), slices / 1048576.0);
 +    if (!used) {
++        if (hot) {
++            hot->finalize(alignment);
++        }
 +        return nullptr;
 +    }
 +    ggml_backend_buffer_ptr buf(ggml_backend_buft_alloc_buffer(buft, used));
@@ -376,6 +421,9 @@ index 0cc4421..14e5c19 100644
 +        GGML_ASSERT(alloc.offset + slices == used);
 +        hot->bind(static_cast<char *>(alloc.base) + alloc.offset, slices, alignment);
 +    }
++    if (hot) {
++        hot->finalize(alignment);
++    }
 +    return buf;
 +}
 +
@@ -383,7 +431,7 @@ index 0cc4421..14e5c19 100644
      const auto & split_mode   = params.split_mode;
      const bool use_mlock      = params.load_mode == LLAMA_LOAD_MODE_MLOCK || params.load_mode == LLAMA_LOAD_MODE_MMAP_MLOCK;
      const auto & tensor_split = params.tensor_split;
-@@ -1904,9 +1976,14 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -1904,9 +1982,14 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
      LLAMA_LOG_INFO("%s: loading model tensors, this can take a while... (load_mode = %s)\n",
          __func__, load_mode_name);
 
@@ -399,7 +447,7 @@ index 0cc4421..14e5c19 100644
          buft_list_t buft_list = make_gpu_buft_list(dev.dev, split_mode, tensor_split);
          // add CPU buffer types as a fallback
          buft_list.insert(buft_list.end(), pimpl->cpu_buft_list.begin(), pimpl->cpu_buft_list.end());
-@@ -2028,9 +2105,10 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -2028,9 +2111,10 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
      }
 
      load_prec_policy(ml);
@@ -411,7 +459,7 @@ index 0cc4421..14e5c19 100644
 
      // create the backend buffers
      // note: the buffers are owned by pimpl->ctxs_bufs, this is a raw-pointer view used to load the data
-@@ -2068,8 +2146,23 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -2068,8 +2152,23 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
 
          // a lazy context is mapped whatever the load mode, but the memory-fit pass maps nothing
          const bool is_lazy_mapped = ctx_key.lazy && !ml.no_alloc;
@@ -435,7 +483,7 @@ index 0cc4421..14e5c19 100644
              GGML_ASSERT(!ml.no_alloc);
              const size_t max_size = ggml_get_max_tensor_size(ctx);
 
-@@ -3717,8 +3810,10 @@ llama_model_params llama_model_default_params() {
+@@ -3717,8 +3816,10 @@ llama_model_params llama_model_default_params() {
          /*.n_gpu_layers                =*/ -1,
          /*.split_mode                  =*/ LLAMA_SPLIT_MODE_LAYER,
          /*.load_mode                   =*/ LLAMA_LOAD_MODE_AUTO,
@@ -463,10 +511,10 @@ index 17d2c03..13142da 100644
      std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const;
 diff --git a/src/servllama-hot.h b/src/servllama-hot.h
 new file mode 100644
-index 0000000..3cfa90f
+index 0000000..27291d0
 --- /dev/null
 +++ b/src/servllama-hot.h
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,205 @@
 +#pragma once
 +
 +#include "llama-impl.h"
@@ -474,6 +522,7 @@ index 0000000..3cfa90f
 +#include "llama-model-loader.h"
 +#include "servllama-experts.h"
 +#include "servllama-profile.h"
++#include "servllama-routes.h"
 +
 +#include <algorithm>
 +#include <atomic>
@@ -499,10 +548,13 @@ index 0000000..3cfa90f
 +    int64_t last_save = 0;
 +    bool reported = false;
 +
-+    static void record(void * user, const int64_t * hits, uint32_t n) {
++    static void record(void * user, const int64_t * hits, uint32_t n, const ggml_tensor * ids) {
 +        auto & g = *static_cast<group *>(user);
 +        if (g.owner->recording.load(std::memory_order_relaxed)) {
 +            g.owner->profile->record(g.layer, hits, n);
++            if (auto * trace = servllama_trace::current) {
++                trace->account(g.layer, g.selected, ids);
++            }
 +        }
 +    }
 +
@@ -620,6 +672,28 @@ index 0000000..3cfa90f
 +            }
 +        }
 +        GGML_ASSERT(bytes == 0);
++    }
++
++    // Called once after whole weights and slices are bound, before mmap
++    // assigns buffers to the remaining banks. Only complete experts are hits.
++    void finalize(size_t alignment) {
++        for (auto & g : groups) {
++            size_t banks = 0, bytes = 0;
++            const size_t slices = std::count(g->selected.begin(), g->selected.end(), true);
++            for (auto * t : g->banks) {
++                if (t->buffer) {
++                    ++banks;
++                    bytes += GGML_PAD(ggml_nbytes(t), alignment);
++                }
++            }
++            if (banks == g->banks.size()) {
++                std::fill(g->selected.begin(), g->selected.end(), true);
++            }
++            const size_t n = std::count(g->selected.begin(), g->selected.end(), true);
++            LLAMA_LOG_DEBUG("hot experts: preload layer=%u experts=%zu/%zu MiB=%.2f whole_banks=%zu/%zu\n",
++                            g->layer, n, g->selected.size(), (bytes + slices * g->bytes) / 1048576.0,
++                            banks, g->banks.size());
++        }
 +    }
 +
 +    void start() {
@@ -794,11 +868,120 @@ index 0000000..afd6732
 +        return false; // Allocation failure must not interrupt inference or teardown.
 +    }
 +};
+diff --git a/src/servllama-routes.h b/src/servllama-routes.h
+new file mode 100644
+index 0000000..4558d69
+--- /dev/null
++++ b/src/servllama-routes.h
+@@ -0,0 +1,64 @@
++#pragma once
++
++#include "llama.h"
++
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++// One cell per (rendered batch row, layer), zeroed by the caller.
++struct servllama_hit {
++    uint32_t routes = 0;
++    uint32_t hits = 0;
++};
++
++LLAMA_API int32_t servllama_decode_traced(llama_context * ctx, llama_batch_ext * batch,
++                                         servllama_hit * cells, size_t tokens, size_t layers);
++
++// The plain CPU MUL_MAT_ID coordinator (ith == 0) runs on the calling
++// thread. Keep attribution local to this decode, including graph reuse.
++struct servllama_trace {
++    inline static thread_local servllama_trace * current = nullptr;
++    servllama_trace * previous = current;
++    servllama_hit * cells;
++    size_t tokens, layers;
++    std::vector<int32_t> all, outputs;
++
++    servllama_trace(servllama_hit * dst, size_t n, size_t depth) : cells(dst), tokens(n), layers(depth) {
++        current = this;
++    }
++    ~servllama_trace() { current = previous; }
++
++    // Physical batches may reorder slots. The final FFN may also skip
++    // non-output prompt rows, e.g. Qwen4 before the last projection.
++    void map_rows(const std::vector<int32_t> & indices, const int8_t * output) {
++        all = indices;
++        outputs.clear();
++        for (size_t i = 0; output && i < all.size(); ++i) {
++            if (output[i]) {
++                outputs.push_back(all[i]);
++            }
++        }
++    }
++
++    void account(uint32_t layer, const std::vector<bool> & resident, const ggml_tensor * ids) {
++        const auto & rows = size_t(ids->ne[1]) == all.size() ? all : outputs;
++        if (layer >= layers || size_t(ids->ne[1]) != rows.size()) {
++            return; // never guess how to attribute an unknown layout
++        }
++        for (size_t i = 0; i < rows.size(); ++i) {
++            if (size_t(rows[i]) >= tokens) {
++                continue;
++            }
++            auto & cell = cells[rows[i] * layers + layer];
++            const auto * row = static_cast<const char *>(ids->data) + i * ids->nb[1];
++            for (int64_t j = 0; j < ids->ne[0]; ++j) {
++                const int32_t id = *reinterpret_cast<const int32_t *>(row + j * ids->nb[0]);
++                if (id >= 0 && size_t(id) < resident.size()) {
++                    ++cell.routes;
++                    cell.hits += resident[id];
++                }
++            }
++        }
++    }
++};
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index 5fddbbf..afa75fa 100644
+index 5fddbbf..e6c7b66 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -1669,8 +1669,11 @@ private:
+@@ -1,5 +1,6 @@
+ #include "server-context.h"
++#include "servllama-stats.h"
+ #include <atomic>
+ #include <thread>
+ #include "base64.hpp"
+ #include "server-chat.h"
+@@ -425,8 +426,9 @@ struct server_slot {
+     // realtime conversation, see SERVER_TASK_TYPE_REALTIME
+     std::unique_ptr<server_realtime_slot> rt;
+
+     server_slot_stats stats;
++    std::unique_ptr<servllama_stats> expert_stats; // local to this task, never copied to child slots
+
+     // accepted tokens per draft position
+     // not in server_slot_stats to avoid copying to every task result
+     std::vector<uint64_t> n_accepted_per_pos;
+@@ -464,8 +466,9 @@ struct server_slot {
+         task.reset();
+
+         // note: callback_on_reset() must have run before this, see release()
+         stats = {};
++        expert_stats.reset();
+         n_accepted_per_pos.clear();
+
+         n_predict_max = -1;
+
+@@ -703,8 +706,11 @@ struct server_slot {
+             if (task->type == SERVER_TASK_TYPE_TTS) {
+                 prompt_clear();
+             }
+
++            if (expert_stats) {
++                expert_stats->finish();
++            }
+             callback_on_reset(*this);
+
+             reset();
+
+@@ -1669,8 +1675,11 @@ private:
 
          model_aliases = params_base.model_alias;
          model_tags    = params_base.model_tags;
@@ -810,7 +993,7 @@ index 5fddbbf..afa75fa 100644
          params = params_base;
 
          if (!is_resume) {
-@@ -3586,8 +3589,9 @@ private:
+@@ -3586,8 +3595,9 @@ private:
                  }
              }
 
@@ -820,8 +1003,21 @@ index 5fddbbf..afa75fa 100644
 
                  metrics_flush_idle();
 
-@@ -4696,8 +4700,11 @@ private:
-             ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
+@@ -4690,16 +4700,42 @@ private:
+         }
+
+         // yield to the queue, so we can still handle metrics tasks while decoding
+         // note: the sync is done here too, so that the wait is also covered by the yield
++        const bool trace = params_base.hot_experts && params_base.preload_mib &&
++                           common_log_get_verbosity_thold() >= LOG_LEVEL_DEBUG;
++        const size_t depth = trace ? llama_model_n_layer(model_tgt) : 0;
++        std::vector<servllama_hit> routes(depth * batch.view.size());
++        const int64_t begin = trace ? ggml_time_us() : 0;
+         int ret = 0;
+         queue_tasks.yield_to_queue([&]() {
+-            ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
++            ret = trace ? servllama_decode_traced(ctx_tgt, batch.view.get(), routes.data(), batch.view.size(), depth)
++                        : llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
              if (ret == 0 && has_output) {
                  llama_synchronize(ctx_tgt);
              }
@@ -830,5 +1026,168 @@ index 5fddbbf..afa75fa 100644
 +            }
          });
 
++        // Commit only successful batches, before post_decode may release a slot.
++        // One batch can mix prompt chunks and generated tokens from many tasks.
++        if (ret == 0 && trace) {
++            const int64_t end = ggml_time_us();
++            for (int i = 0; i < batch.view.size(); ++i) {
++                const auto & token = batch.tokens[off + i];
++                auto & slot = slots[token.id_slot];
++                if (!slot.task) {
++                    continue;
++                }
++                if (!slot.expert_stats) {
++                    slot.expert_stats = std::make_unique<servllama_stats>(slot.id, slot.task->id, depth);
++                }
++                slot.expert_stats->add(routes.data() + i * depth, token.is_prompt, begin, end);
++            }
++        }
++
          if (ret != 0) {
              {
+                 std::string err;
+
+diff --git a/tools/server/servllama-stats.h b/tools/server/servllama-stats.h
+new file mode 100644
+index 0000000..d67b8db
+--- /dev/null
++++ b/tools/server/servllama-stats.h
+@@ -0,0 +1,138 @@
++#pragma once
++
++#include "../../src/servllama-routes.h"
++#include "log.h"
++
++#include <array>
++#include <cinttypes>
++#include <cstdio>
++#include <string>
++
++// One instance per request. Only counters and wall-clock intervals survive
++// a batch. A route is one real (token, layer, expert) choice, not a byte
++// count or a physical disk read. All rates use sums, not means of percentages.
++class servllama_stats {
++    static constexpr size_t span = 32;
++
++    struct count {
++        uint64_t hits = 0, routes = 0;
++
++        void add(servllama_hit c) {
++            hits += c.hits;
++            routes += c.routes;
++        }
++
++        std::string rate() const {
++            if (!routes) {
++                return "n/a";
++            }
++            char text[80];
++            std::snprintf(text, sizeof(text), "%" PRIu64 "/%" PRIu64 "(%.2f%%)", hits, routes, 100.0 * hits / routes);
++            return text;
++        }
++    };
++
++    struct phases {
++        count prompt, decode, first, later;
++
++        void add(servllama_hit c, bool is_prompt, bool early) {
++            if (is_prompt) {
++                prompt.add(c);
++            } else {
++                decode.add(c);
++                (early ? first : later).add(c);
++            }
++        }
++    };
++
++    struct sample {
++        servllama_hit hit;
++        int64_t us;
++    };
++
++    int slot, request;
++    std::vector<phases> layers;
++    phases total;
++    size_t n_prompt = 0, n_decode = 0;
++    int64_t previous_end = 0;
++    std::array<sample, span> recent = {};
++
++    void log_window(size_t n) const {
++        count window;
++        int64_t us = 0;
++        for (size_t i = 0; i < n; ++i) {
++            const auto & s = recent[(n_decode - 1 - i) % span];
++            window.add(s.hit);
++            us += s.us;
++        }
++        if (!window.routes) {
++            return;
++        }
++        LOG_DBG("hot experts: slot=%d request=%d decode=%zu-%zu routes=%" PRIu64 " hits=%" PRIu64
++                " mmap_fallback=%" PRIu64 " hit_rate=%.2f%% speed=%.2f tok/s\n",
++                slot, request, n_decode - n + 1, n_decode, window.routes, window.hits, window.routes - window.hits,
++                100.0 * window.hits / window.routes, us > 0 ? n * 1e6 / us : 0.0);
++    }
++
++    std::string lowest(count phases::* phase) const {
++        size_t worst = layers.size();
++        double minimum = 2.0;
++        for (size_t i = 0; i < layers.size(); ++i) {
++            const auto & c = layers[i].*phase;
++            if (c.routes && double(c.hits) / c.routes < minimum) {
++                minimum = double(c.hits) / c.routes;
++                worst = i;
++            }
++        }
++        return worst == layers.size() ? "n/a" : std::to_string(worst) + " " + (layers[worst].*phase).rate();
++    }
++
++public:
++    servllama_stats(int id, int task, size_t depth) : slot(id), request(task), layers(depth) {}
++
++    void add(const servllama_hit * row, bool is_prompt, int64_t start, int64_t end) {
++        servllama_hit sum;
++        for (size_t i = 0; i < layers.size(); ++i) {
++            layers[i].add(row[i], is_prompt, n_decode < span);
++            sum.hits += row[i].hits;
++            sum.routes += row[i].routes;
++        }
++        total.add(sum, is_prompt, n_decode < span);
++        if (is_prompt) {
++            ++n_prompt;
++            return;
++        }
++        recent[n_decode % span] = {sum, end - (previous_end ? previous_end : start)};
++        previous_end = end;
++        if (++n_decode % span == 0) {
++            log_window(span);
++        }
++    }
++
++    void finish() const {
++        if (!total.prompt.routes && !total.decode.routes) {
++            return;
++        }
++        if (n_decode % span) {
++            log_window(n_decode % span);
++        }
++        count last;
++        for (const auto & s : recent) {
++            last.add(s.hit);
++        }
++        LOG_DBG("hot experts: slot=%d request=%d summary prompt_tokens=%zu prompt=%s decode_tokens=%zu decode=%s\n",
++                slot, request, n_prompt, total.prompt.rate().c_str(), n_decode, total.decode.rate().c_str());
++        LOG_DBG("hot experts: slot=%d request=%d compare first32=%s later=%s last32=%s\n",
++                slot, request, total.first.rate().c_str(), total.later.rate().c_str(), last.rate().c_str());
++        LOG_DBG("hot experts: slot=%d request=%d lowest prompt_layer=%s decode_layer=%s\n",
++                slot, request, lowest(&phases::prompt).c_str(), lowest(&phases::decode).c_str());
++        for (size_t i = 0; i < layers.size(); ++i) {
++            const auto & l = layers[i];
++            if (l.prompt.routes || l.decode.routes) {
++                LOG_DBG("hot experts: slot=%d request=%d layer=%zu prompt=%s decode=%s first32=%s later=%s\n",
++                        slot, request, i, l.prompt.rate().c_str(), l.decode.rate().c_str(),
++                        l.first.rate().c_str(), l.later.rate().c_str());
++            }
++        }
++    }
++};

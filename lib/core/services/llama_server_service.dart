@@ -24,6 +24,7 @@ abstract interface class LlamaServerProcessService {
   Future<bool> startServer({
     List<String>? args,
     LlamaCppBackend backend = LlamaCppBackend.cpu,
+    bool useNativeRuntime = true,
     Map<String, String> environment = const {},
   });
 
@@ -117,6 +118,7 @@ class LlamaServerService implements LlamaServerProcessService {
   Future<bool> startServer({
     List<String>? args,
     LlamaCppBackend backend = LlamaCppBackend.cpu,
+    bool useNativeRuntime = true,
     Map<String, String> environment = const {},
   }) async {
     if (isRunning || _isStarting) {
@@ -150,23 +152,24 @@ class LlamaServerService implements LlamaServerProcessService {
           .getNativeLibraryDir();
       final binaryPath = '$nativeLibraryDir/$_binaryFileName';
 
+      final useJni = backend != LlamaCppBackend.cpu && useNativeRuntime;
       _logger.event(
         'llama.starting',
         channel: LogChannel.server,
         fields: {
           'backend': backend.name,
-          'transport': backend == LlamaCppBackend.cpu ? 'process' : 'jni',
+          'transport': useJni ? 'jni' : 'process',
           'argument_count': arguments.length,
           'environment_count': environment.length,
         },
       );
       _logger.info(
-        'Command: $binaryPath ${arguments.join(' ')}',
+        logRedactor.redact('Command: $binaryPath ${arguments.join(' ')}'),
         channel: LogChannel.server,
         inMemory: true,
       );
 
-      if (backend != LlamaCppBackend.cpu) {
+      if (useJni) {
         final started = await _nativeClient.start(
           backend: backend,
           args: arguments,
@@ -189,19 +192,30 @@ class LlamaServerService implements LlamaServerProcessService {
       _process = process;
       _emitRunningState(true);
 
-      process.stdout
+      final stdout = process.stdout
           .transform(const Utf8Decoder(allowMalformed: true))
-          .transform(const LineSplitter())
-          .listen(
-            (line) =>
-                _handleProcessOutput(logRedactor.redact(line), isError: false),
-            onError: (Object error) => _logger.warning(
+          .handleError(
+            (Object error) => _logger.warning(
               'Failed to read server stdout',
               channel: LogChannel.server,
               inMemory: true,
               error: error,
             ),
           );
+      if (arguments.contains('--log-jsonl')) {
+        unawaited(
+          logLlamaServerJsonLines(stdout, _logger, redactor: logRedactor),
+        );
+      } else {
+        stdout
+            .transform(const LineSplitter())
+            .listen(
+              (line) => _handleProcessOutput(
+                logRedactor.redact(line),
+                isError: false,
+              ),
+            );
+      }
       process.stderr
           .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter())
@@ -384,4 +398,45 @@ class LlamaServerService implements LlamaServerProcessService {
     unawaited(_nativeStateSubscription.cancel());
     _runningStateController.close();
   }
+}
+
+/// With --log-jsonl, llama-server writes all log levels to stdout. Raw
+/// backend and startup diagnostics can still arrive alongside these records.
+Future<void> logLlamaServerJsonLines(
+  Stream<String> output,
+  AppLogger logger, {
+  LlamaServerLogRedactor? redactor,
+}) {
+  String redact(String value) => redactor?.redact(value) ?? value;
+  return output.transform(const LineSplitter()).forEach((line) {
+    final start = line.indexOf('{');
+    final plain = (start < 0 ? line : line.substring(0, start)).trim();
+    if (plain.isNotEmpty) {
+      logger.info(redact(plain), channel: LogChannel.server, inMemory: true);
+    }
+    if (start < 0) return;
+
+    final Object? record;
+    try {
+      record = jsonDecode(line.substring(start));
+    } on FormatException {
+      // A truncated record may contain private data. Never log the raw JSON.
+      return;
+    }
+    if (record is! Map || record['type'] != 'log') return;
+    final message = record['msg'];
+    if (message is! String || message.trim().isEmpty) return;
+    // The server's trace output includes the last four API key characters.
+    if (message.contains('api_keys: ****')) return;
+
+    // Other debug records can contain whole requests, responses and tokens.
+    final write = switch (record['level']) {
+      'debug' when message.startsWith('hot experts: ') => logger.debug,
+      'info' || 'cont' || 'none' => logger.info,
+      'warn' => logger.warning,
+      'error' => logger.error,
+      _ => null,
+    };
+    write?.call(redact(message), channel: LogChannel.server, inMemory: true);
+  });
 }

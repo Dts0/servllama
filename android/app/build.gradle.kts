@@ -23,8 +23,8 @@ val llamaRuntime = JsonSlurper().parse(llamaRuntimeManifest) as Map<*, *>
 val llamaSourceRuntime = llamaRuntime.keys == setOf("version") &&
     (llamaRuntime["version"] as? String)?.isNotBlank() == true
 val llamaPatchedCpu = llamaRuntime["distribution"] == "source-cpu"
-val llamaPatchedVersion = "v1.2.0+hot-experts"
-check(llamaPatchedCpu || llamaRuntime["version"] != llamaPatchedVersion) {
+val llamaPatchedVersion = "v1.2.0+expert-debug"
+check(llamaPatchedCpu || llamaRuntime["version"] !in setOf(llamaPatchedVersion, "v1.2.0+hot-experts")) {
     "Hot-expert support requires the patched CPU runtime manifest"
 }
 val llamaMinSdk = if (llamaSourceRuntime) 28 else {

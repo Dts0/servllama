@@ -75,6 +75,42 @@ void main() {
     );
 
     test(
+      'command preview uses cached budget support alongside advanced options',
+      () async {
+        final native = _BlockingNativeLibraryDirService();
+        native.path.complete('/native');
+        var probes = 0;
+        final provider = ServerConfigProvider(
+          kvStorage: KvStorage(),
+          modelRepository: _PreviewModelRepository(),
+          nativeLibraryDirService: native,
+          llamaCppDeviceProbeService: LlamaCppDeviceProbeService(
+            resultOverride: () {
+              probes++;
+              return parseLlamaCppListDevices(
+                'ServLlama: --preload-mib --hot-experts\nAvailable devices:',
+              );
+            },
+          ),
+        );
+        addTearDown(provider.dispose);
+        await provider.loadLlamaCppBackends();
+        await provider.updatePreloadWithLazyNgram(true);
+        await provider.updatePreloadBudgetMiB(5120);
+        await provider.updateCacheTypeK(KvCacheType.q8_0);
+        await provider.updateLogLevel(ServerLogLevel.debug);
+        await provider.updateCustomArgs('--threads-batch 6');
+        final command = await provider.buildLlamaCppCommandPreview('chat');
+        expect(command, contains('--cache-type-k q8_0'));
+        expect(command, contains('--preload-mib 5120 --hot-experts'));
+        expect(command, contains('--lazy-mode on'));
+        expect(command, contains('--log-verbosity 5 --log-jsonl'));
+        expect(command, endsWith('--threads-batch 6'));
+        expect(probes, 1);
+      },
+    );
+
+    test(
       'command preview freezes edits and never probes or changes a model',
       () async {
         final native = _BlockingNativeLibraryDirService();

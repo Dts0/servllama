@@ -79,9 +79,11 @@ class ServerLaunchArgsBuilder {
         : 0;
     // A preference can outlive the patched runtime. Keep mmap + lazy
     // reads on stock builds without passing an unsupported flag.
-    final partial = budget > 0 &&
+    final partial =
+        budget > 0 &&
         supportsPartialPreload &&
         offloadBackend == LlamaCppBackend.cpu;
+    final hotExperts = partial && supportsHotExperts && settings.hotExperts;
     // A budget keeps the unselected weights mapped. Only full preload
     // disables weight mapping, and both modes keep the n-gram table lazy.
     if (settings.preloadWithLazyNgram ||
@@ -93,7 +95,7 @@ class ServerLaunchArgsBuilder {
         if (partial) ...[
           '--preload-mib',
           '$budget',
-          if (supportsHotExperts && settings.hotExperts) '--hot-experts',
+          if (hotExperts) '--hot-experts',
         ],
         '--lazy-mode',
         'on',
@@ -111,9 +113,15 @@ class ServerLaunchArgsBuilder {
         ..add(settings.apiKey);
     }
     if (settings.logEnabled) {
-      args
-        ..add('--log-verbosity')
-        ..add('${settings.logLevel.cliValue}');
+      // v1.2.0 emits expert metrics at 5 (debug), above 4 (trace).
+      // Frame messages separately so we can exclude other debug payloads.
+      final debugExperts =
+          hotExperts && settings.logLevel == ServerLogLevel.debug;
+      args.addAll([
+        '--log-verbosity',
+        '${settings.logLevel.cliValue}',
+        if (debugExperts) '--log-jsonl',
+      ]);
     } else {
       args.add('--log-disable');
     }

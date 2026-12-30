@@ -4,6 +4,58 @@ import 'package:servllama/core/logging/app_logger.dart';
 import 'package:servllama/core/services/llama_cpp_device_probe_service.dart';
 
 void main() {
+  test('patched CPU reads CLI capabilities without loading JNI', () async {
+    int calls = 0;
+    final probe = LlamaCppDeviceProbeService(
+      readManifest: () async =>
+          '{"distribution":"source-cpu","version":"v1.2.0+expert-debug"}',
+      runner: () async => fail('CPU build has no JNI bridge'),
+      cliRunner: (environment) async {
+        calls++;
+        expect(environment['OMP_NUM_THREADS'], '4');
+        return 'ServLlama: --preload-mib --hot-experts\nAvailable devices:\n  (none)\n';
+      },
+    );
+    final result = await probe.probeCpu(environment: {'OMP_NUM_THREADS': '4'});
+    expect(result.supportsPartialPreload, isTrue);
+    expect(result.supportsHotExperts, isTrue);
+    expect(result.useNativeRuntime, isFalse);
+    expect(
+      await probe.probe(environment: {'OMP_NUM_THREADS': '4'}),
+      same(result),
+    );
+    expect(calls, 1);
+  });
+
+  test(
+    'CPU startup with upstream JNI build does not probe accelerators',
+    () async {
+      var calls = 0;
+      final probe = LlamaCppDeviceProbeService(
+        readManifest: () async => '{"version":"v1.2.0"}',
+        runner: () async {
+          calls++;
+          return 'Available devices:\n  HTP0: Hexagon';
+        },
+      );
+      expect((await probe.probeCpu()).supportsPartialPreload, isFalse);
+      expect(calls, 0);
+      expect((await probe.probe()).hexagonAvailable, isTrue);
+      expect(calls, 1);
+    },
+  );
+
+  test('official Snapdragon accelerators stay on the CLI', () async {
+    final probe = LlamaCppDeviceProbeService(
+      readManifest: () async => '{"variant":"snapdragon","version":"v1.2.0"}',
+      cliRunner: (environment) async => 'Available devices:\n  HTP0: Hexagon',
+    );
+    final result = await probe.probe();
+    expect(result.hexagonAvailable, isTrue);
+    expect(result.useNativeRuntime, isFalse);
+    expect(result.supportsPartialPreload, isFalse);
+  });
+
   test(
     'different environment overrides invalidate cached device metadata',
     () async {

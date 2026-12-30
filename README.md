@@ -71,6 +71,8 @@ With the `dev_gui` CPU APK, turn on **Preload weights and read n-grams on demand
 
 **Preload frequently used experts first** defaults to on for partial CPU preloading. Use the MoE model for a few typical conversations, then unload and reload it. The loader spends the remaining budget on individual experts ranked by historical usage across layers. The `.experts.bin` file next to the first GGUF shard contains counts and model validation data only. Disable the option and reload to stop recording and using these counts while keeping the file.
 
+For measured hit rates, enable logging, set the server log level to **Debug** and reload. Search the server log for `hot experts:`. The server reports preloads by layer, 32-step decode windows, prompt and decode totals, the first 32 steps versus all later steps and the last 32 steps, and per-layer hit rates. A hit requires all projections of the routed expert to be preloaded. Mapped weights can still be in the OS page cache. The first output usually comes from the prompt pass, so 96 generated tokens generally give 95 decode steps.
+
 Reload the model after each change. The global llama.cpp preload switch defaults to off and preserves the two settings above. The budget covers only preloaded weights. Mapped pages, KV cache and scratch buffers also consume memory. Android can swap pages or stop the process under pressure.
 
 ### Use offline speech

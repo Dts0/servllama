@@ -108,7 +108,7 @@ This downloads commit `7b923e60af99239b876f33c192b736623ab573cf`, applies
 [`0002-partial-preload.patch`](0002-partial-preload.patch), and installs the
 ARM64 CPU server and its libraries, license and manifest together. Keep the set
 together because the patch changes the model parameter structure. The manifest
-identifies this as `v1.2.0+hot-experts` and records the patch hash. This
+identifies this as `v1.2.0+expert-debug` and records the patch hash. This
 local HTTP build omits RPC, TLS and the embedded upstream web app.
 
 For a 5 GiB budget, use `--device none --load-mode mmap --preload-mib 5120
@@ -153,6 +153,36 @@ for historical routing coverage and the selected expert count. Repeat with a
 different budget.
 The anonymous weight allocation should change while the n-gram table stays
 mapped. Total RSS also includes mapped pages and inference buffers.
+
+### DEBUG route diagnostics
+
+With partial preloading and hot experts enabled, the app's Debug setting uses
+`--log-verbosity 5 --log-jsonl`. The app reads complete records and keeps only
+`hot experts:` messages from the native debug stream. Other raw native debug
+records can contain prompts or tokens. Avoid sharing unfiltered CLI output.
+The existing startup and historical coverage messages keep their original level.
+
+- `preload layer=` reports complete preloaded experts and aligned MiB per layer.
+  On a cold profile, `whole_banks` can indicate partial coverage. A hit requires
+  every projection, either via complete banks or preloaded slices.
+- `slot=… request=… decode=1-32` gives counts, mmap fallbacks, the hit rate
+  and wall-clock throughput for each 32 processed decode rows. A partial final
+  window is emitted at release. A fallback can be a page cache hit.
+- `summary` splits prompt and decode using the batch's per-token phase flag.
+  `compare` includes the first 32 decode rows, all rows after 32 and the rolling
+  last 32. Short requests use the available rows and show `n/a` for empty sets.
+  `lowest` and `layer=` break down the results by layer. Fractions are actual
+  hits / routed choices, summed before computing percentages.
+- Each row is matched to the server's original batch index after physical batch
+  splitting. Only executed down-projection choices count. Cached prompt rows,
+  masked experts and rows omitted by output cropping contribute no routes.
+  The first sampled token normally comes from the prompt logits. Decode counts
+  evaluated rows, which may include candidate rows with speculative decoding.
+
+To check this on Qwen4 with one slot, generate at least 66 tokens. The 1–32,
+33–64 and remaining window counts should sum to the decode total. Each complete
+decode row normally has 40 layers × 8 choices. Repeat with native verbosity 4
+and verify the new diagnostics are absent.
 
 ## Optional official llama.cpp v1.2.0 prebuilts
 

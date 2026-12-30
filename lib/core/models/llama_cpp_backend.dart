@@ -6,6 +6,7 @@ class LlamaCppDeviceProbeResult {
     this.hexagonDeviceName,
     this.rawOutput = '',
     this.error,
+    this.useNativeRuntime = true,
   });
 
   static const LlamaCppDeviceProbeResult cpuOnly = LlamaCppDeviceProbeResult();
@@ -14,6 +15,7 @@ class LlamaCppDeviceProbeResult {
   final String? hexagonDeviceName;
   final String rawOutput;
   final String? error;
+  final bool useNativeRuntime;
 
   // Advertised by the patched server before the standard device listing.
   static final _capabilities = RegExp(
@@ -53,7 +55,10 @@ class LlamaCppDeviceProbeResult {
   }
 }
 
-LlamaCppDeviceProbeResult parseLlamaCppListDevices(String output) {
+LlamaCppDeviceProbeResult parseLlamaCppListDevices(
+  String output, {
+  bool useNativeRuntime = true,
+}) {
   // Official v1.2.0 can publish HTP0 after substituting v73 for an
   // unsupported or unknown DSP. Keep the official binaries unchanged, but
   // do not expose that placeholder as a usable accelerator. Inspect the
@@ -103,5 +108,6 @@ LlamaCppDeviceProbeResult parseLlamaCppListDevices(String output) {
     openclDeviceName: openclName,
     hexagonDeviceName: hexagonName,
     rawOutput: output,
+    useNativeRuntime: useNativeRuntime,
   );
 }

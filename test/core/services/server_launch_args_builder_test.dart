@@ -1,13 +1,51 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:servllama/core/models/llama_cpp_backend.dart';
 import 'package:servllama/core/models/server_launch_settings.dart';
+import 'package:servllama/core/services/server_custom_args_parser.dart';
 import 'package:servllama/core/services/server_launch_args_builder.dart';
 
 void main() {
   group('ServerLaunchArgsBuilder', () {
+    test('command previews include quoted literal environment assignments', () {
+      expect(
+        ServerLaunchArgsBuilder.formatCommand(
+          '/bin/llama-server',
+          ['--model', 'model.gguf'],
+          environment: {
+            'GGML_HEXAGON_POWER_MODE': 'balanced',
+            'PATH_HINT': '/data/my libraries',
+            'EMPTY': '',
+          },
+        ),
+        "GGML_HEXAGON_POWER_MODE=balanced PATH_HINT='/data/my libraries' EMPTY='' /bin/llama-server --model model.gguf",
+      );
+    });
     const builder = ServerLaunchArgsBuilder();
     const modelPath = '/app/models/qwen/model.gguf';
     const modelAlias = 'qwen';
+
+    test('formatted commands preserve literal argv when copied', () {
+      const executable = '/native libs/libllama-server.so';
+      const arguments = [
+        '--chat-template-file',
+        r'C:\templates\my template.jinja',
+        '--grammar',
+        "root ::= 'hello'\n",
+        '--chat-template',
+        r'$HOME `literal`',
+        '--empty-option',
+        '',
+      ];
+      final command = ServerLaunchArgsBuilder.formatCommand(
+        executable,
+        arguments,
+      );
+      expect(const ServerCustomArgsParser().parse(command), [
+        executable,
+        ...arguments,
+      ]);
+      expect(command, startsWith("'/native libs/libllama-server.so' "));
+    });
 
     test('builds default args without optional flags', () {
       expect(
@@ -37,6 +75,10 @@ void main() {
           '${ServerLaunchSettings.defaultImageMaxTokens}',
           '--flash-attn',
           'off',
+          '--cache-type-k',
+          'f16',
+          '--cache-type-v',
+          'f16',
           '--log-verbosity',
           '3',
           '--device',
@@ -67,6 +109,31 @@ void main() {
       );
     });
 
+    test('custom scalar options can still override lazy reads on CPU', () {
+      final args = builder.build(
+        const ServerLaunchSettings(
+          lazyMode: LlamaLazyMode.on,
+          customArgs: '--load-mode none --lazy-mode off',
+        ),
+        modelPath: modelPath,
+        modelAlias: modelAlias,
+      );
+      expect(
+        args,
+        containsAllInOrder([
+          '--load-mode',
+          'mmap',
+          '--lazy-mode',
+          'on',
+          '--device',
+          'none',
+          '--load-mode',
+          'none',
+          '--lazy-mode',
+          'off',
+        ]),
+      );
+    });
     test(
       'preload keeps only lazy tensors mapped regardless of saved modes',
       () {
@@ -169,6 +236,54 @@ void main() {
           args(settings.copyWith(hotExperts: false)),
           enabled..remove('--hot-experts'),
         );
+      },
+    );
+
+    test(
+      'only active hot experts at Debug request the structured debug stream',
+      () {
+        const settings = ServerLaunchSettings(
+          preloadWithLazyNgram: true,
+          preloadBudgetMiB: 5120,
+          logLevel: ServerLogLevel.debug,
+        );
+        List<String> args(
+          ServerLaunchSettings value, {
+          bool supported = true,
+        }) => builder.build(
+          value,
+          modelPath: modelPath,
+          modelAlias: modelAlias,
+          supportsPartialPreload: true,
+          supportsHotExperts: supported,
+        );
+        expect(
+          args(settings),
+          containsAllInOrder([
+            '--hot-experts',
+            '--log-verbosity',
+            '5',
+            '--log-jsonl',
+          ]),
+        );
+        for (final plain in [
+          args(settings, supported: false),
+          args(settings.copyWith(hotExperts: false)),
+          args(settings.copyWith(preloadBudgetMiB: 0)),
+        ]) {
+          expect(plain, containsAllInOrder(['--log-verbosity', '5']));
+          expect(plain, isNot(contains('--log-jsonl')));
+        }
+        final info = args(settings.copyWith(logLevel: ServerLogLevel.info));
+        expect(
+          info,
+          containsAllInOrder(['--hot-experts', '--log-verbosity', '3']),
+        );
+        expect(info, isNot(contains('--log-jsonl')));
+        final disabled = args(settings.copyWith(logEnabled: false));
+        expect(disabled, contains('--log-disable'));
+        expect(disabled, isNot(contains('--log-verbosity')));
+        expect(disabled, isNot(contains('--log-jsonl')));
       },
     );
 
@@ -295,6 +410,10 @@ void main() {
           '2048',
           '--flash-attn',
           'on',
+          '--cache-type-k',
+          'f16',
+          '--cache-type-v',
+          'f16',
           '--mmproj',
           '/app/models/qwen/mmproj.gguf',
           '--load-mode',
@@ -304,7 +423,7 @@ void main() {
           '--api-key',
           'secret',
           '--log-verbosity',
-          '4',
+          '5',
           '--device',
           'none',
         ],
@@ -339,6 +458,10 @@ void main() {
             '${ServerLaunchSettings.defaultImageMaxTokens}',
             '--flash-attn',
             'off',
+            '--cache-type-k',
+            'f16',
+            '--cache-type-v',
+            'f16',
             '--log-disable',
             '--device',
             'none',
@@ -346,6 +469,87 @@ void main() {
         );
       },
     );
+
+    test('embedding mode leaves model-default pooling unspecified', () {
+      final args = builder.build(
+        const ServerLaunchSettings(embeddingMode: true),
+        modelPath: modelPath,
+        modelAlias: modelAlias,
+      );
+      expect(args, contains('--embeddings'));
+      expect(args, isNot(contains('--pooling')));
+    });
+
+    for (final pooling in [
+      EmbeddingPooling.last,
+      EmbeddingPooling.mean,
+      EmbeddingPooling.cls,
+    ]) {
+      test('embedding mode applies ${pooling.name} pooling', () {
+        final args = builder.build(
+          ServerLaunchSettings(embeddingMode: true, embeddingPooling: pooling),
+          modelPath: modelPath,
+          modelAlias: modelAlias,
+        );
+        expect(
+          args,
+          containsAllInOrder(['--embeddings', '--pooling', pooling.name]),
+        );
+      });
+    }
+
+    test('chat mode ignores the retained embedding pooling preference', () {
+      final args = builder.build(
+        const ServerLaunchSettings(embeddingPooling: EmbeddingPooling.last),
+        modelPath: modelPath,
+        modelAlias: modelAlias,
+      );
+      expect(args, isNot(contains('--embeddings')));
+      expect(args, isNot(contains('--pooling')));
+    });
+
+    test('K and V types are independent and do not change Flash Attention', () {
+      final args = builder.build(
+        const ServerLaunchSettings(
+          cacheTypeK: KvCacheType.q8_0,
+          cacheTypeV: KvCacheType.q4_0,
+        ),
+        modelPath: modelPath,
+        modelAlias: modelAlias,
+      );
+      expect(
+        args,
+        containsAllInOrder([
+          '--flash-attn',
+          'off',
+          '--cache-type-k',
+          'q8_0',
+          '--cache-type-v',
+          'q4_0',
+        ]),
+      );
+    });
+
+    test('uses the native iq4_nl name for the IQ4 cache type', () {
+      final args = builder.build(
+        const ServerLaunchSettings(
+          cacheTypeK: KvCacheType.iq4Nl,
+          cacheTypeV: KvCacheType.iq4Nl,
+        ),
+        modelPath: modelPath,
+        modelAlias: modelAlias,
+      );
+      expect(
+        args,
+        containsAllInOrder([
+          '--cache-type-k',
+          'iq4_nl',
+          '--cache-type-v',
+          'iq4_nl',
+        ]),
+      );
+    });
+
     test('offloads to OpenCL and Hexagon with gpu layers', () {
       expect(
         builder.build(
@@ -365,6 +569,43 @@ void main() {
           offloadBackend: LlamaCppBackend.hexagon,
         ),
         containsAllInOrder(<String>['--device', 'HTP0', '-ngl', '24']),
+      );
+    });
+
+    test('appends custom options after all page and backend settings', () {
+      final defaults = builder.build(
+        const ServerLaunchSettings(),
+        modelPath: modelPath,
+        modelAlias: modelAlias,
+      );
+      final args = builder.build(
+        const ServerLaunchSettings(
+          customArgs:
+              '--ctx-size 8192\n--cache-type-k q8_0\n'
+              '--chat-template-file "/templates/my template.jinja"',
+        ),
+        modelPath: modelPath,
+        modelAlias: modelAlias,
+      );
+      expect(args.take(defaults.length), defaults);
+      expect(args.skip(defaults.length), [
+        '--ctx-size',
+        '8192',
+        '--cache-type-k',
+        'q8_0',
+        '--chat-template-file',
+        '/templates/my template.jinja',
+      ]);
+    });
+
+    test('blocks invalid saved custom arguments at the startup boundary', () {
+      expect(
+        () => builder.build(
+          const ServerLaunchSettings(customArgs: '--port 9001'),
+          modelPath: modelPath,
+          modelAlias: modelAlias,
+        ),
+        throwsA(isA<ServerCustomArgsException>()),
       );
     });
   });
