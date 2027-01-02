@@ -70,8 +70,8 @@ final class ToolCallResult extends StreamChunk {
 }
 
 final class Usage extends StreamChunk {
-  const Usage({this.inputTokens = 0, this.outputTokens = 0});
-  final int inputTokens, outputTokens;
+  const Usage({this.inputTokens, this.outputTokens});
+  final int? inputTokens, outputTokens;
 }
 
 /// One provider response finished, not the whole multi-round Agent run.

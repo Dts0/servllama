@@ -15,6 +15,7 @@ import 'package:servllama/core/services/server_custom_args_parser.dart';
 import 'package:servllama/core/services/server_environment_parser.dart';
 import 'package:servllama/core/services/server_launch_args_builder.dart';
 import 'package:servllama/core/services/server_launch_settings_loader.dart';
+import 'package:servllama/core/services/speculative_launch_validator.dart';
 
 /// Owns one model-specific llama-server HTTP runtime: CPU in a subprocess,
 /// OpenCL/Hexagon in a disposable JNI process. Model switches use the same stop/start
@@ -84,6 +85,23 @@ class LlamaCppEngineAdapter implements InferenceEngineAdapter {
           detail: '${error.line}',
         );
       }
+      try {
+        await SpeculativeLaunchValidator.validateLlama(
+          settings,
+          model.storedFilePath,
+        );
+      } on SpeculativeSettingsException catch (error) {
+        throw EngineAdapterException(
+          EngineRuntimeErrorKind.speculativeConfiguration,
+          detail: error.reason.name,
+        );
+      } on ServerCustomArgsException catch (error) {
+        throw EngineAdapterException(
+          EngineRuntimeErrorKind.invalidServerArguments,
+          detail: error.reason.name,
+        );
+      }
+      _throwIfCancelled();
       final selectedBackend = ServerLaunchSettings.llamaCppBackendFromStorage(
         settings.llamaCppBackend.name,
       );
@@ -164,6 +182,23 @@ class LlamaCppEngineAdapter implements InferenceEngineAdapter {
         );
       }
 
+      if (settings.llamaSpeculativeMode != LlamaSpeculativeMode.manual) {
+        onPhase(RuntimePhase.verifying);
+        final active = await _controlClient.fetchSpeculativeState(
+          apiKey: settings.apiKey,
+        );
+        _throwIfCancelled();
+        if (active != settings.llamaSpeculativeMode.enabled) {
+          throw const EngineAdapterException(
+            EngineRuntimeErrorKind.speculativeUnavailable,
+          );
+        }
+        AppLogger.instance.info(
+          'llama.cpp speculative state verified: ${settings.llamaSpeculativeMode.name}, active=$active',
+          channel: LogChannel.engine,
+          inMemory: true,
+        );
+      }
       return EngineStartResult(
         host: settings.host,
         port: settings.port,

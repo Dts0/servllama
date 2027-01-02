@@ -1,4 +1,5 @@
 import 'package:servllama/features/chat/models/stream_chunk.dart';
+import 'package:servllama/features/chat/models/generation_metrics.dart';
 import '../../support/stream_chunks.dart';
 import 'package:servllama/shared/widgets/app_scaffold.dart';
 import 'dart:async';
@@ -159,6 +160,7 @@ class _Protocol extends ChatProtocolClient {
   final started = <String>[];
   final firstRequest = Completer<void>();
   Completer<void>? blocker;
+  GenerationMetrics? measuredUsage;
   @override
   Stream<StreamChunk> complete(
     AiConnection c,
@@ -182,7 +184,7 @@ class _Protocol extends ChatProtocolClient {
     }
     if (cancelToken.isCancelled) throw cancelToken.cancelError!;
     yield* Stream.fromIterable(fixtureChunks(text: 'Reply from $model'));
-    yield* Stream.fromIterable(fixtureChunks(stopReason: 'stop'));
+    yield Finish(stopReason: 'stop', generationMetrics: measuredUsage);
   }
 }
 
@@ -1039,6 +1041,70 @@ void main() {
       await chat.sendMessage('Hello local model');
       expect(protocol.models, ['local-runtime']);
       expect(chat.visibleMessages.last.content, 'Reply from local-runtime');
+    },
+  );
+
+  test(
+    'local reply context uses runtime identity, template and cached prompt counts',
+    () async {
+      await chat.load();
+      runtime.model = 'local-runtime';
+      runtime.label = 'Different display label';
+      runtime.running = true;
+      await chat.selectTarget(local);
+      chat.updateServerState(
+        baseUrl: runtime.baseUrl,
+        isServerRunning: true,
+        activeModelId: runtime.activeModelId,
+        activeModelName: runtime.activeModelName,
+      );
+      // A typed draft is estimated before the first generation.
+      chat.updateInputText('你好 world');
+      final before = await chat.loadContextHistory();
+      final draft = before.withDraft(
+        chat.contextDraftEstimate,
+        hasImages: false,
+      );
+      expect(draft.isEstimated, isTrue);
+      expect(draft.usedTokens, greaterThan(before.usedTokens!));
+      final live = <bool>[];
+      chat.liveContextUsage.addListener(() {
+        final value = chat.liveContextUsage.value;
+        if (value != null) live.add(value.isEstimated);
+      });
+      protocol.measuredUsage = const GenerationMetrics(
+        inputTokens: 1000,
+        outputTokens: 200,
+        cachedInputTokens: 900,
+      );
+      await chat.sendMessage('你好 world');
+      final id = chat.selectedSession!.id;
+      expect(protocol.systems, ['A instructions']);
+      expect(protocol.models, ['local-runtime']);
+      expect(live, containsAll([true, false]));
+      expect(chat.inputText, isEmpty);
+      expect(chat.liveContextUsage.value, isNull);
+      expect(await chat.loadCurrentContextTokens(), 1200);
+      final measured = await chat.loadContextHistory();
+      expect(measured.usedTokens, 1200);
+      expect(measured.isEstimated, isFalse);
+      chat.updateInputText('Next');
+      chat.addImageAttachment('/fixture/no-need-to-open.png');
+      final estimated = measured.withDraft(
+        chat.contextDraftEstimate,
+        hasImages: true,
+      );
+      expect(estimated.usedTokens, greaterThan(1200));
+      expect(estimated.isEstimated && estimated.omitsImages, isTrue);
+      await chat.createSession();
+      final other = await chat.ensureConversation();
+      expect(other, isNot(id));
+      expect(chat.selectedSession?.id, other);
+      expect((await chat.loadContextHistory()).isEstimated, isTrue);
+      expect(await chat.loadCurrentContextTokens(), isNull);
+      expect(chat.pendingImageAttachments, isEmpty);
+      await chat.selectSession(id);
+      expect((await chat.loadContextHistory()).usedTokens, 1200);
     },
   );
 

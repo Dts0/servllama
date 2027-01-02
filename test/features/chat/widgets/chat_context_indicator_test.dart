@@ -8,6 +8,7 @@ import 'package:servllama/core/models/model_asset.dart';
 import 'package:servllama/core/providers/engine_runtime_provider.dart';
 import 'package:servllama/features/assistants/models/assistant.dart';
 import 'package:servllama/features/chat/providers/chat_provider.dart';
+import 'package:servllama/features/chat/models/chat_context_usage.dart';
 import 'package:servllama/features/chat/services/context_capacity_client.dart';
 import 'package:servllama/features/chat/widgets/chat_context_indicator.dart';
 import 'package:servllama/l10n/generated/app_localizations.dart';
@@ -20,8 +21,18 @@ class _Chat extends ChangeNotifier implements ChatProvider {
   ChatTarget? currentTarget = const ChatTarget.local('asset');
   String model = 'a';
   InferenceEngine engine = InferenceEngine.llamaCpp;
+  int reads = 0;
   @override
-  String get contextUsageKey => revision;
+  String get contextHistoryKey => revision;
+  @override
+  int contextDraftEstimate = 0;
+  @override
+  List<String> get pendingImageAttachments => const [];
+  @override
+  final ValueNotifier<ChatContextUsage?> liveContextUsage =
+      ValueNotifier<ChatContextUsage?>(null);
+  @override
+  ChatContextUsage? get currentLiveContextUsage => liveContextUsage.value;
   @override
   ModelAsset? get targetAsset => ModelAsset(
     id: 'asset',
@@ -34,8 +45,24 @@ class _Chat extends ChangeNotifier implements ChatProvider {
     revision: '1',
   );
   @override
-  Future<int?> loadCurrentContextTokens() =>
-      pending?.future ?? Future.value(tokens);
+  Future<ChatContextUsage> loadContextHistory() async {
+    reads++;
+    return ChatContextUsage(
+      usedTokens: await (pending?.future ?? Future.value(tokens)),
+    );
+  }
+
+  void typed(int draftTokens) {
+    contextDraftEstimate = draftTokens;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    liveContextUsage.dispose();
+    super.dispose();
+  }
+
   void changed(String key) {
     revision = key;
     notifyListeners();
@@ -64,6 +91,7 @@ class _Runtime extends ChangeNotifier implements EngineRuntimeProvider {
     activeModelId: model,
     status: EngineRuntimeStatus.ready,
     startedAt: DateTime(2026),
+    contextCapacityTokens: engine == InferenceEngine.mobiInfer ? 65536 : null,
   );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -127,7 +155,7 @@ void main() {
     expect(find.text('100%'), findsNothing);
   });
   testWidgets(
-    'session switch discards delayed usage; draft clears known usage',
+    'session switch discards delayed usage; draft adds estimate to cached history',
     (tester) async {
       final old = chat.pending = Completer<int?>();
       await tester.pumpWidget(app());
@@ -141,11 +169,18 @@ void main() {
       old.complete(1000);
       await tester.pumpAndSettle();
       expect(find.text('50%'), findsOneWidget);
-      chat.tokens = null;
-      chat.changed('draft-edited');
+      final reads = chat.reads;
+      for (var i = 1; i <= 10; i++) {
+        chat.typed(i * 40);
+        await tester.pump();
+      }
       await tester.pumpAndSettle();
-      expect(find.text('-'), findsOneWidget);
-      expect(find.text('50%'), findsNothing);
+      expect(find.text('~60%'), findsOneWidget);
+      expect(chat.reads, reads);
+      expect(capacity.requests, hasLength(1));
+      chat.typed(0);
+      await tester.pumpAndSettle();
+      expect(find.text('50%'), findsOneWidget);
     },
   );
   testWidgets('MNN and cloud never use llama capacity or invented defaults', (
@@ -155,12 +190,49 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
     expect(capacity.requests, isEmpty);
-    expect(find.text('-'), findsOneWidget);
+    expect(find.text('1.0kt'), findsOneWidget);
     chat.currentTarget = const ChatTarget.remote('provider', 'model');
     chat.engine = runtime.engine = InferenceEngine.llamaCpp;
     chat.changed('remote');
     await tester.pumpAndSettle();
     expect(capacity.requests, isEmpty);
-    expect(find.text('-'), findsOneWidget);
+    expect(find.text('1.0kt'), findsOneWidget);
   });
+
+  testWidgets(
+    'MobiInfer uses the JNI startup context; stream and completion switch cleanly',
+    (tester) async {
+      chat.engine = runtime.engine = InferenceEngine.mobiInfer;
+      chat.tokens = 16384;
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      expect(capacity.requests, isEmpty);
+      expect(find.text('25%'), findsOneWidget);
+      chat.typed(16384);
+      await tester.pumpAndSettle();
+      expect(find.text('~50%'), findsOneWidget);
+      chat.liveContextUsage.value = const ChatContextUsage(
+        usedTokens: 40000,
+        isEstimated: true,
+      );
+      await tester.pump(const Duration(milliseconds: 110));
+      await tester.pumpAndSettle();
+      expect(find.text('~61%'), findsOneWidget);
+      chat.liveContextUsage.value = const ChatContextUsage(usedTokens: 49152);
+      await tester.pumpAndSettle();
+      expect(find.text('75%'), findsOneWidget);
+      chat.typed(0);
+      chat.tokens = 49152;
+      chat.changed('finished');
+      chat.liveContextUsage.value = null;
+      await tester.pumpAndSettle();
+      expect(find.text('75%'), findsOneWidget);
+      chat.model = 'other';
+      chat.tokens = 100;
+      chat.changed('other-model');
+      await tester.pumpAndSettle();
+      expect(find.text('100t'), findsOneWidget);
+      expect(capacity.requests, isEmpty);
+    },
+  );
 }

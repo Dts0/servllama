@@ -83,6 +83,37 @@ Pinned sources: [preference reader](https://github.com/IPADS-SAI/Mobiinfer-Andro
 [MoE KV policy](https://github.com/IPADS-SAI/Mobiinfer-Android/blob/8bb990f6b4dc683f914ffcb737e8681490f43fdc/Android-App/MobiInfer-Android/app/src/main/cpp/moe_runtime.cpp#L1086-L1135),
 [context limits](https://github.com/IPADS-SAI/Mobiinfer-Android/blob/8bb990f6b4dc683f914ffcb737e8681490f43fdc/Android-App/MobiInfer-Android/app/src/main/cpp/moe_memory.h#L270-L314).
 
+## Speculative decoder configuration
+
+After selecting MobiInfer, use **Server config → Speculative decoding**. Auto
+(0 draft tokens) preserves the verified package's original behavior. The main
+file is qwen4-les-hexagon.gguf (qwen4exp, 40 blocks); the verified bundled
+Qwen4-35B-A3B-DFlashSpine-IQ2.gguf is a dspine draft with five target layers
+and block size 8. Header inspection finds no NextN/MTP head in the main GGUF.
+Explicit DFlashSpine, disabled, DFlash2 and DSpark are available.
+DFlash2 and DSpark require a single GGUF trained for the HQ2 target, with
+matching tokenizer, compatible dimensions and selector/Markov tensors. Do
+not rely on the filename; DSpark with RNN Markov-context or a disabled
+anchor-sampling position as supported in newer llama.cpp is not accepted by
+this MobiInfer version.
+
+For explicit settings, the helper generates a private temporary directory
+with symlinks to the main and draft GGUF and an app-written runtime.json;
+the expert directory is passed separately. The verified original package
+and its checksum/layout validation remain unchanged. No arbitrary user
+runtime.json is imported. The pinned code reads the JSON relative to the
+supplied main-model path. DFlash2 uses speculative_type=dflash; the
+bundled Spine uses dspine; DSpark uses dspark. The native
+active_draft_family readback must match the explicit choice or launch
+fails. For a requested depth 1–6, consult the native [android-cfg] line:
+memory and native policies can still affect effective depth. The JNI stats
+do not expose this depth. Leave upstream Android debug overrides unset.
+The temporary directory is cleaned after unload or at the next launch.
+
+Pinned sources: [runtime config and draft options](https://github.com/IPADS-SAI/Mobiinfer-Android/blob/8bb990f6b4dc683f914ffcb737e8681490f43fdc/Android-App/MobiInfer-Android/app/src/main/cpp/moe_runtime.cpp#L533-L556),
+[active family](https://github.com/IPADS-SAI/Mobiinfer-Android/blob/8bb990f6b4dc683f914ffcb737e8681490f43fdc/Android-App/MobiInfer-Android/app/src/main/cpp/moe_config.h#L519-L533),
+[llama.cpp speculative modes](https://github.com/ggml-org/llama.cpp/blob/7b923e60af99239b876f33c192b736623ab573cf/docs/speculative.md).
+
 ## Device test
 
 1. Start with a context of 4096 and Auto. The service uses elastic memory

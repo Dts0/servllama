@@ -23,7 +23,9 @@ class ChatContextUsageRing extends StatelessWidget {
         : fraction >= .8
         ? colors.tertiary
         : colors.primary;
-    final label = '${l.chatContextUsage}: ${usage.percentageLabel}';
+    final label =
+        '${l.chatContextUsage}: ${usage.compactLabel}'
+        '${usage.isEstimated ? " (${l.chatContextEstimated})" : ""}';
     return Semantics(
       label: label,
       button: true,
@@ -58,7 +60,7 @@ class ChatContextUsageRing extends StatelessWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          usage.percentageLabel,
+                          usage.compactLabel,
                           key: const Key('chat_context_usage_percentage'),
                           maxLines: 1,
                           style: Theme.of(context).textTheme.labelSmall
@@ -101,7 +103,9 @@ class ChatContextUsageRing extends StatelessWidget {
               const SizedBox(height: 16),
               Text(
                 l.chatContextTokens(
-                  usage.usedTokens?.toString() ?? '-',
+                  usage.usedTokens == null
+                      ? '-'
+                      : '${usage.isEstimated ? "~" : ""}${usage.usedTokens}',
                   usage.capacityTokens?.toString() ?? '-',
                 ),
                 key: const Key('chat_context_usage_details'),
@@ -111,14 +115,26 @@ class ChatContextUsageRing extends StatelessWidget {
               Text(
                 usage.usedTokens == null
                     ? l.chatContextUnavailable
+                    : usage.isEstimated
+                    ? l.chatContextEstimated
                     : l.chatContextActual,
               ),
               const SizedBox(height: 8),
               Text(
                 usage.usedTokens == null
                     ? l.chatContextChanged
+                    : usage.isEstimated
+                    ? l.chatContextEstimatedNote
                     : l.chatContextActualNote,
               ),
+              if (usage.partialEstimate) ...[
+                const SizedBox(height: 8),
+                Text(l.chatContextPartialEstimateNote),
+              ],
+              if (usage.omitsImages) ...[
+                const SizedBox(height: 8),
+                Text(l.chatContextImageEstimateNote),
+              ],
               const SizedBox(height: 8),
               Text(
                 usage.capacityTokens == null

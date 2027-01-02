@@ -136,6 +136,9 @@ void main() {
             'contextSize': args['contextSize'],
             'startupBudgetMb': args['memoryBudgetMb'],
             'kvPaged': true,
+            'activeDraftFamily': args['speculativeMode'] == 'disabled'
+                ? ''
+                : 'draft-dflashspine',
           };
         });
         addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -237,10 +240,26 @@ void main() {
         );
         expect(find.byKey(const Key('mobiinfer_kv_conflict')), findsNothing);
         await enter('mobiinfer_memory_budget', '7400');
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('mobiinfer_speculative_mode')),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await _selectServerDropdown<MobiInferSpeculativeMode>(
+          tester,
+          'mobiinfer_speculative_mode',
+          'DFlashSpine (HQ2)',
+        );
+        await enter('mobiinfer_draft_max', '4');
         final saved = await loader.load();
         expect(saved.contextSize, 262144);
         expect(saved.mobiInferKvPrecision, MobiInferKvPrecision.tq4_0);
         expect(saved.mobiInferMemoryBudgetMb, 7400);
+        expect(
+          saved.mobiInferSpeculativeMode,
+          MobiInferSpeculativeMode.bundledSpine,
+        );
+        expect(saved.mobiInferDraftMax, 4);
         expect(saved.cacheTypeK, KvCacheType.q4_0);
         expect(saved.cacheTypeV, KvCacheType.q5_1);
         await runtime.activateModel(MobiInferModelStore.modelId);
@@ -248,6 +267,9 @@ void main() {
         expect(launches.single['contextSize'], 262144);
         expect(launches.single['kvPrecision'], 'tq4_0');
         expect(launches.single['memoryBudgetMb'], 7400);
+        expect(launches.single['speculativeMode'], 'bundledSpine');
+        expect(launches.single['draftMax'], 4);
+        expect(launches.single['draftPath'], '');
         expect(launches.single['host'], '127.0.0.1');
         await runtime.stop();
         await config.resetToDefaults();
@@ -261,6 +283,8 @@ void main() {
         expect(runtime.isRunning, isTrue);
         expect(launches.last['kvPrecision'], 'auto');
         expect(launches.last['memoryBudgetMb'], 10200);
+        expect(launches.last['speculativeMode'], 'auto');
+        expect(launches.last['draftMax'], 0);
         expect(launches.last['contextSize'], 4096);
         await runtime.stop();
       },

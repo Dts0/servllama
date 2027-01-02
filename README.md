@@ -67,6 +67,17 @@ In the signed `dev_gui` APK, stop the active engine and select **MobiInfer** on 
 
 Under **Server config → Hexagon NPU**, context length (512 to 262144 tokens) is shared with llama.cpp. Target KV precision and memory budget are specific to MobiInfer. Start with Auto. F16 stops at 32K; above 128K the runtime attempts experimental Flash KV streaming and needs extra storage. Restart the server after changing these settings.
 
+#### Chat context and speculative decoding
+
+The context ring updates with the unsent draft, conversation history and streamed output. '~' marks estimates; backend-reported usage for the latest request replaces estimates when available. Cached prompt tokens are included in the input and are not counted twice. Unestimated image content is indicated; servers without a trusted context limit show token counts rather than a percentage. This is the conversation/request context, not total server KV-memory occupancy.
+
+Open **Server config → Speculative decoding** and restart the engine after editing. llama.cpp and MobiInfer retain independent settings.
+
+- llama.cpp (pinned v1.2.0): Manual retains existing custom arguments. Explicit modes expose disabled, MTP, a small draft model, the DFlash family, DFlash2, DSpark and N-gram Mod. MTP may use a target GGUF containing NextN tensors or a matching exported MTP head. N-gram Mod needs no separate model. DFlash2 and DSpark require paired drafts with the corresponding selector or Markov head.
+- MobiInfer (pinned v0.5.15, dedicated HQ2 package): Auto uses the bundled DFlashSpine. You may explicitly use it, disable speculation, or select a DFlash2/DSpark GGUF trained for this exact target. The HQ2 main model has no MTP head. Draft depth defaults to 0 (native policy) with a requested 1–6 otherwise; llama.cpp offers 1–16 (default 3). Training block size, memory and native policies may further constrain depth.
+- Choose a single draft GGUF from the model library or browse an accessible path; a second copy inside HQ2 is unnecessary. Keep the selected file accessible. Header metadata, tokenizer and basic shape checks cannot prove that a draft was trained on the exact target. Explicit modes also verify native activation at launch and reject known incompatibility/fallback. External MobiInfer drafts still need real SM8850 device testing.
+- The pinned runtimes have DSpark but no verified independent DSpark2 type or specific compatible DSpark2 checkpoint. The filename alone is not evidence. Other llama.cpp speculation methods remain available through Manual.
+
 #### Qwen4-35B-A3B and split GGUF models
 
 Choose Hugging Face in **Discover** and search for [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF). Select one quantization to download all its shards. For local import, select all shards of one quantization together and keep their original names. For an external model, keep all shards together in one directory and select any one of them. Choose the vision projector separately and omit MTP draft files.

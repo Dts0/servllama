@@ -586,6 +586,7 @@ class EngineRuntimeProvider extends ChangeNotifier {
         phase: null,
         activeModelId: result.activeModelId,
         activeModelName: result.activeModelName,
+        contextCapacityTokens: result.contextCapacityTokens,
         startedAt: _state.startedAt ?? DateTime.now(),
         error: null,
       );

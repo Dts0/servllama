@@ -462,8 +462,8 @@ class ChatProtocolClient {
           );
         }
         if (event is Usage) {
-          inputTokens = event.inputTokens;
-          outputTokens = event.outputTokens;
+          inputTokens = event.inputTokens ?? inputTokens;
+          outputTokens = event.outputTokens ?? outputTokens;
         }
         if (event is Finish && event.generationMetrics != null && streaming) {
           final first = firstOutputUs;

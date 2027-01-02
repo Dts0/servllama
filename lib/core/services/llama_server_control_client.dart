@@ -49,6 +49,32 @@ class LlamaServerControlClient {
     return false;
   }
 
+  /// llama.cpp v1.2.0's slots return the live can_speculate() state.
+  /// Unlike requested arguments, this catches initialization fallbacks.
+  Future<bool?> fetchSpeculativeState({required String apiKey}) async {
+    try {
+      final response = await _dio.get<Object?>(
+        '$_baseUrl/slots',
+        options: Options(
+          headers: {if (apiKey.isNotEmpty) 'Authorization': 'Bearer $apiKey'},
+          followRedirects: false,
+          receiveTimeout: const Duration(seconds: 5),
+        ),
+      );
+      if (response.statusCode != 200) return null;
+      final slots = response.data;
+      if (slots is! List || slots.isEmpty) return null;
+      final states = <bool>{};
+      for (final slot in slots) {
+        if (slot is! Map || slot['speculative'] is! bool) return null;
+        states.add(slot['speculative'] as bool);
+      }
+      return states.length == 1 ? states.single : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> _ping() async {
     try {
       final response = await _dio.get<Object?>(

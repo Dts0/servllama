@@ -43,6 +43,7 @@ class MobiInferService : Service() {
     private var started = false
     private var stopping = false
     private var engine: LlamaEngine? = null // Access only on worker.
+    private var specLaunch: MobiInferSpeculation.Launch? = null
 
     private val control = Messenger(Handler(Looper.getMainLooper()) { msg ->
         if (msg.sendingUid != Process.myUid()) return@Handler true
@@ -77,6 +78,10 @@ class MobiInferService : Service() {
             val contextSize = options.getInt("contextSize")
             val memoryBudgetMb = options.getInt("memoryBudgetMb")
             val kvPrecision = requireNotNull(options.getString("kvPrecision"))
+            val speculativeMode = requireNotNull(options.getString("speculativeMode"))
+            val draftPath = options.getString("draftPath").orEmpty()
+            val draftMax = options.getInt("draftMax")
+            check(MobiInferSpeculation.valid(speculativeMode, draftPath, draftMax))
             check(MobiInferOptions.valid(contextSize, memoryBudgetMb, kvPrecision))
             stage = "Check the requested context against device RAM"
             val ramBytes = Os.sysconf(OsConstants._SC_PHYS_PAGES) * Os.sysconf(OsConstants._SC_PAGESIZE)
@@ -116,9 +121,12 @@ class MobiInferService : Service() {
             engine = runtime
             if (runtime.nativeGetActiveBackend() != "NPU_HEXAGON") throw NpuUnavailable()
             runtime.setElasticResizeEnabledNative(true)
+            stage = "Prepare the speculative model layout"
+            val launch = MobiInferSpeculation.prepare(filesDir, model, speculativeMode, draftPath, draftMax)
+            specLaunch = launch
             val loaded = MobiInferOptions.loadWithPreference(cacheDir, kvPrecision) {
                 stage = "Load the HQ2 model and tiled experts"
-                runtime.load(model.absolutePath, experts.absolutePath, memoryBudgetMb, contextSize)
+                runtime.load(launch.model.absolutePath, experts.absolutePath, memoryBudgetMb, contextSize)
             }
             if (loaded != 0) {
                 stage = "Load the HQ2 model and tiled experts (code $loaded)"
@@ -136,6 +144,12 @@ class MobiInferService : Service() {
             }
             val startupBudgetMb = stats.getInt("startup_budget_mb")
             val kvPaged = stats.getBoolean("kv_paged_active")
+            val activeDraftFamily = stats.optString("active_draft_family", "")
+            val expectedFamily = MobiInferSpeculation.expectedFamily(speculativeMode, draftMax)
+            if (expectedFamily != null &&
+                (!stats.has("active_draft_family") || activeDraftFamily != expectedFamily)) {
+                throw SpecUnavailable()
+            }
             stage = "Bind the loopback API on port $port"
             check(runtime.startLocalApiWithHostNative(HOST, port, key) == port)
             check(runtime.localApiBindHostNative() == HOST)
@@ -148,6 +162,7 @@ class MobiInferService : Service() {
                     putInt("contextSize", actualContext)
                     putInt("startupBudgetMb", startupBudgetMb)
                     putBoolean("kvPaged", kvPaged)
+                    putString("activeDraftFamily", activeDraftFamily)
                 }
             }
         } catch (_: BindException) {
@@ -156,6 +171,10 @@ class MobiInferService : Service() {
             failure(stage, "context_limit")
         } catch (_: MobiInferOptions.KvSetupFailed) {
             failure("Apply the target KV preference", "kv_setup_failed")
+        } catch (_: MobiInferSpeculation.SetupFailed) {
+            failure("Prepare the speculative model layout", "spec_setup_failed")
+        } catch (_: SpecUnavailable) {
+            failure("Verify the active speculative decoder", "spec_unavailable")
         } catch (_: NpuUnavailable) {
             failure(stage, "npu_unavailable")
         } catch (_: Exception) {
@@ -189,6 +208,7 @@ class MobiInferService : Service() {
 
     private class ContextLimit : Exception()
     private class NpuUnavailable : Exception()
+    private class SpecUnavailable : Exception()
 
     private fun failure(stage: String, code: String): Message = Message.obtain(null, FAILED).apply {
         data = Bundle().apply {
@@ -219,6 +239,7 @@ class MobiInferService : Service() {
                 engine?.unload()
                 engine?.shutdown()
             } finally {
+                runCatching { specLaunch?.cleanup() }
                 exitHelper()
             }
         }

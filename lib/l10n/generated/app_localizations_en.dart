@@ -524,6 +524,116 @@ class AppLocalizationsEn extends AppLocalizations {
       'Shared with llama.cpp. Only sets OpenMP threads here. MobiInfer manages inference threads separately.';
 
   @override
+  String get speculativeTitle => 'Speculative decoding';
+
+  @override
+  String get speculativeRestart =>
+      'Stop and restart the local engine to apply changes.';
+
+  @override
+  String get speculativeMode => 'Draft mode';
+
+  @override
+  String get speculativeManual => 'Manual / existing arguments';
+
+  @override
+  String get speculativeDisabled => 'Disabled';
+
+  @override
+  String get speculativeMobiAuto => 'Auto (bundled DFlashSpine)';
+
+  @override
+  String get speculativeSimple => 'Small draft model';
+
+  @override
+  String get speculativeDflashAuto => 'DFlash family (detect head)';
+
+  @override
+  String get speculativeMaxDraft => 'Maximum draft tokens';
+
+  @override
+  String get speculativeMobiDepth =>
+      '0 uses the runtime default; 1–6 sets the requested upper bound. Native memory/depth policies still apply.';
+
+  @override
+  String get speculativeLlamaDepth =>
+      'Requested upper bound. The trained draft block and native engine can further limit it.';
+
+  @override
+  String get speculativeDraftFile => 'Draft GGUF';
+
+  @override
+  String get speculativeNoDraft => 'No draft selected';
+
+  @override
+  String get speculativeDraftHint =>
+      'Use a single, compatible draft GGUF trained for this target. The file must remain accessible; no copy is made.';
+
+  @override
+  String get speculativeSelectDraft => 'Choose a draft GGUF';
+
+  @override
+  String get speculativeFromLibrary => 'From model library';
+
+  @override
+  String get speculativeBrowse => 'Browse external file';
+
+  @override
+  String get speculativeClearDraft => 'Clear selection';
+
+  @override
+  String get speculativeNoLibraryDraft =>
+      'No imported GGUF found. Browse an external file instead.';
+
+  @override
+  String get speculativeMtpHint =>
+      'Leave the draft empty for a built-in MTP/NextN head, or select a matching exported MTP head GGUF.';
+
+  @override
+  String get speculativeMobiHint =>
+      'The fixed HQ2 package contains DFlashSpine, not MTP. DFlash2 and DSpark need an additional compatible Qwen4 draft. Explicit modes are verified after startup.';
+
+  @override
+  String get speculativeLlamaHint =>
+      'Manual preserves custom arguments. Other modes manage speculative flags; remove competing custom arguments or environment overrides. Explicit modes are verified after startup.';
+
+  @override
+  String get speculativeDsparkNote =>
+      'This runtime supports DSpark (draft-dspark). No separate DSpark2 mode is verified; a filename alone does not establish compatibility.';
+
+  @override
+  String get speculativeInvalidConfig =>
+      'Invalid speculative configuration. Check the draft file and settings.';
+
+  @override
+  String get speculativeOverrideConflict =>
+      'Remove custom speculative flags or environment overrides, or select Manual.';
+
+  @override
+  String get speculativeMissingDraft =>
+      'Select a compatible draft GGUF before starting.';
+
+  @override
+  String get speculativeMissingMtp =>
+      'No compatible MTP/NextN head was found. Use a target with MTP or provide its matching head GGUF.';
+
+  @override
+  String get speculativeIncompatibleDraft =>
+      'Draft GGUF is unreadable, sharded, or incompatible with the target architecture, tokenizer or selected speculative type.';
+
+  @override
+  String get speculativeInvalidDepth =>
+      'Draft length exceeds the supported range or trained block size.';
+
+  @override
+  String get speculativeEmbeddingConflict =>
+      'Speculative decoding requires text generation, not embedding mode.';
+
+  @override
+  String get speculativeUnavailable =>
+      'The backend did not confirm the selected speculative decoder. Startup was cancelled instead of silently falling back.';
+
+  @override
   String get serverConfigSectionNetwork => 'Network & access';
 
   @override
@@ -3430,8 +3540,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'Select a search service or configure one in settings.';
 
   @override
-  String get chatContextChanged =>
-      'Send a message to measure the current context.';
+  String get chatContextChanged => 'No usable token count yet.';
+
+  @override
+  String get chatContextEstimated => 'Estimated tokens';
+
+  @override
+  String get chatContextEstimatedNote =>
+      'Approximate text and chat history only; template, tool and context-shift behavior can change the real usage. The estimate updates as you type and generate.';
+
+  @override
+  String get chatContextPartialEstimateNote =>
+      'History is not yet counted in this draft estimate.';
+
+  @override
+  String get chatContextImageEstimateNote =>
+      'Image tokens are not included where a backend count is unavailable.';
 
   @override
   String get chatContextUsage => 'Context usage';
@@ -3450,7 +3574,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatContextActualNote =>
-      'Latest response usage snapshot, including cached tokens; not cumulative billing. Drafts and changed conversations require a new measurement.';
+      'Latest model-round backend usage snapshot, including cached tokens; not cumulative billing or a measurement of resident KV pages. Context shifting can make the retained context smaller.';
 
   @override
   String get chatContextBackendCapacity =>

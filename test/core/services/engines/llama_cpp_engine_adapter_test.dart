@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import '../../../support/speculative_gguf_fixture.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:servllama/core/logging/app_logger.dart';
@@ -16,6 +18,79 @@ import 'package:servllama/core/services/server_launch_settings_loader.dart';
 
 void main() {
   group('LlamaCppEngineAdapter', () {
+    test(
+      'MTP uses validated target and stops if the slots did not enable it',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('mtp-adapter');
+        try {
+          final target = specGgufFixture(
+            dir,
+            'target.gguf',
+            arch: 'qwen4exp',
+            nextn: 1,
+            mtpTensor: true,
+          );
+          final model = ModelDescriptor(
+            id: 'target',
+            modelName: 'target',
+            sizeBytes: target.lengthSync(),
+            storedDirectoryPath: dir.path,
+            storedFilePath: target.path,
+            importedAt: DateTime(2026),
+          );
+          for (final actual in [true, false, null]) {
+            final process = _FakeProcessService();
+            final control = _FakeControlClient(speculativeState: actual);
+            final adapter = _adapter(
+              process: process,
+              control: control,
+              models: [model],
+            );
+            final future = adapter.start(
+              modelId: 'target',
+              settings: const ServerLaunchSettings(
+                llamaSpeculativeMode: LlamaSpeculativeMode.mtp,
+                llamaDraftMax: 5,
+                apiKey: 'test-key',
+              ),
+              onPhase: (_) {},
+            );
+            if (actual == true) {
+              await future;
+              expect(adapter.isRunning, isTrue);
+              await adapter.stop(onPhase: (_) {});
+            } else {
+              await expectLater(
+                future,
+                throwsA(
+                  isA<EngineAdapterException>().having(
+                    (e) => e.kind,
+                    'kind',
+                    EngineRuntimeErrorKind.speculativeUnavailable,
+                  ),
+                ),
+              );
+              expect(adapter.isRunning, isFalse);
+              expect(process.stopCount, 1);
+            }
+            final args = process.startArguments.single;
+            expect(
+              args,
+              containsAllInOrder([
+                '--spec-type',
+                'draft-mtp',
+                '--spec-draft-n-max',
+                '5',
+              ]),
+            );
+            expect(control.specApiKey, 'test-key');
+          }
+        } finally {
+          dir.deleteSync(recursive: true);
+        }
+      },
+    );
+
     test(
       'one environment snapshot reaches probing and native or CPU startup',
       () async {
@@ -639,11 +714,22 @@ class _FakeProbe extends LlamaCppDeviceProbeService {
 }
 
 class _FakeControlClient implements LlamaServerControlClient {
-  _FakeControlClient({this.ready = true, this.readiness});
+  _FakeControlClient({
+    this.ready = true,
+    this.readiness,
+    this.speculativeState,
+  });
 
   final bool ready;
   final Completer<bool>? readiness;
+  final bool? speculativeState;
   String? baseUrl;
+  String? specApiKey;
+  @override
+  Future<bool?> fetchSpeculativeState({required String apiKey}) async {
+    specApiKey = apiKey;
+    return speculativeState;
+  }
 
   @override
   void updateBaseUrl(String value) {

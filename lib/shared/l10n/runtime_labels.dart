@@ -57,6 +57,10 @@ class RuntimeLabels {
         return l10n.runtimeErrorServerStartFailed;
       case EngineRuntimeErrorKind.invalidServerArguments:
         return l10n.runtimeErrorInvalidServerArguments;
+      case EngineRuntimeErrorKind.speculativeConfiguration:
+        return speculativeConfigError(l10n, error.detail);
+      case EngineRuntimeErrorKind.speculativeUnavailable:
+        return l10n.speculativeUnavailable;
       case EngineRuntimeErrorKind.mobiInferKvConflict:
         return l10n.mobiInferKvConflict;
       case EngineRuntimeErrorKind.mobiInferContextLimit:
@@ -79,6 +83,18 @@ class RuntimeLabels {
         return l10n.runtimeErrorUnknown(error.detail ?? '');
     }
   }
+
+  static String speculativeConfigError(AppLocalizations l10n, String? reason) =>
+      switch (reason) {
+        'conflictingOverrides' => l10n.speculativeOverrideConflict,
+        'missingDraft' => l10n.speculativeMissingDraft,
+        'missingMtp' => l10n.speculativeMissingMtp,
+        'incompatibleDraft' ||
+        'invalidGguf' => l10n.speculativeIncompatibleDraft,
+        'draftDepth' => l10n.speculativeInvalidDepth,
+        'embeddingMode' => l10n.speculativeEmbeddingConflict,
+        _ => l10n.speculativeInvalidConfig,
+      };
 
   static String serverCustomArgsError(
     AppLocalizations l10n,

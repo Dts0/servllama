@@ -31,12 +31,16 @@ class EngineStartResult {
     required this.port,
     this.activeModelId,
     this.activeModelName,
+    this.contextCapacityTokens,
   });
 
   final String host;
   final int port;
   final String? activeModelId;
   final String? activeModelName;
+
+  /// Backend-confirmed per-session capacity, if the adapter can report it.
+  final int? contextCapacityTokens;
 }
 
 /// Hides the engine-specific process and model-loading details behind one

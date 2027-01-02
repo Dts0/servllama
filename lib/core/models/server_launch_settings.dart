@@ -1,6 +1,8 @@
 import 'package:mnn_engine/mnn_engine.dart'
     show MnnBackend, MnnLoadOptions, MnnPrecision;
 import 'package:servllama/core/models/llama_cpp_backend.dart';
+import 'package:servllama/core/models/speculative_settings.dart';
+export 'package:servllama/core/models/speculative_settings.dart';
 
 enum ServerListenMode { localhost, allInterfaces }
 
@@ -44,6 +46,12 @@ class ServerLaunchSettings {
     this.cacheTypeV = KvCacheType.f16,
     this.mobiInferKvPrecision = MobiInferKvPrecision.auto,
     this.mobiInferMemoryBudgetMb = defaultMobiInferMemoryBudgetMb,
+    this.llamaSpeculativeMode = LlamaSpeculativeMode.manual,
+    this.llamaDraftPath = '',
+    this.llamaDraftMax = 3,
+    this.mobiInferSpeculativeMode = MobiInferSpeculativeMode.auto,
+    this.mobiInferDraftPath = '',
+    this.mobiInferDraftMax = 0,
     this.useMmap = true,
     this.preloadWithLazyNgram = false,
     this.preloadBudgetMiB = 0,
@@ -157,6 +165,12 @@ class ServerLaunchSettings {
   final KvCacheType cacheTypeV;
   final MobiInferKvPrecision mobiInferKvPrecision;
   final int mobiInferMemoryBudgetMb;
+  final LlamaSpeculativeMode llamaSpeculativeMode;
+  final String llamaDraftPath;
+  final int llamaDraftMax;
+  final MobiInferSpeculativeMode mobiInferSpeculativeMode;
+  final String mobiInferDraftPath;
+  final int mobiInferDraftMax;
   final bool useMmap;
   final bool preloadWithLazyNgram;
 
@@ -194,6 +208,12 @@ class ServerLaunchSettings {
     KvCacheType? cacheTypeV,
     MobiInferKvPrecision? mobiInferKvPrecision,
     int? mobiInferMemoryBudgetMb,
+    LlamaSpeculativeMode? llamaSpeculativeMode,
+    String? llamaDraftPath,
+    int? llamaDraftMax,
+    MobiInferSpeculativeMode? mobiInferSpeculativeMode,
+    String? mobiInferDraftPath,
+    int? mobiInferDraftMax,
     bool? useMmap,
     bool? preloadWithLazyNgram,
     int? preloadBudgetMiB,
@@ -227,6 +247,13 @@ class ServerLaunchSettings {
       mobiInferKvPrecision: mobiInferKvPrecision ?? this.mobiInferKvPrecision,
       mobiInferMemoryBudgetMb:
           mobiInferMemoryBudgetMb ?? this.mobiInferMemoryBudgetMb,
+      llamaSpeculativeMode: llamaSpeculativeMode ?? this.llamaSpeculativeMode,
+      llamaDraftPath: llamaDraftPath ?? this.llamaDraftPath,
+      llamaDraftMax: llamaDraftMax ?? this.llamaDraftMax,
+      mobiInferSpeculativeMode:
+          mobiInferSpeculativeMode ?? this.mobiInferSpeculativeMode,
+      mobiInferDraftPath: mobiInferDraftPath ?? this.mobiInferDraftPath,
+      mobiInferDraftMax: mobiInferDraftMax ?? this.mobiInferDraftMax,
       useMmap: useMmap ?? this.useMmap,
       preloadWithLazyNgram: preloadWithLazyNgram ?? this.preloadWithLazyNgram,
       preloadBudgetMiB: preloadBudgetMiB ?? this.preloadBudgetMiB,

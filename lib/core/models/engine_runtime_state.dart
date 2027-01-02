@@ -19,6 +19,8 @@ enum EngineRuntimeErrorKind {
   modelLoadFailed,
   serverStartFailed,
   invalidServerArguments,
+  speculativeConfiguration,
+  speculativeUnavailable,
   mobiInferKvConflict,
   mobiInferContextLimit,
   mobiInferKvSetupFailed,
@@ -45,6 +47,7 @@ class EngineRuntimeState {
     this.phase,
     this.activeModelId,
     this.activeModelName,
+    this.contextCapacityTokens,
     this.startedAt,
     this.error,
   });
@@ -58,6 +61,7 @@ class EngineRuntimeState {
 
   final String? activeModelId;
   final String? activeModelName;
+  final int? contextCapacityTokens;
   final DateTime? startedAt;
   final EngineRuntimeError? error;
 
@@ -79,6 +83,7 @@ class EngineRuntimeState {
     Object? phase = _unset,
     Object? activeModelId = _unset,
     Object? activeModelName = _unset,
+    Object? contextCapacityTokens = _unset,
     Object? startedAt = _unset,
     Object? error = _unset,
   }) {
@@ -92,6 +97,9 @@ class EngineRuntimeState {
       activeModelName: identical(activeModelName, _unset)
           ? this.activeModelName
           : activeModelName as String?,
+      contextCapacityTokens: identical(contextCapacityTokens, _unset)
+          ? this.contextCapacityTokens
+          : contextCapacityTokens as int?,
       startedAt: identical(startedAt, _unset)
           ? this.startedAt
           : startedAt as DateTime?,

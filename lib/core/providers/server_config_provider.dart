@@ -85,6 +85,14 @@ class ServerConfigProvider extends ChangeNotifier {
   MobiInferKvPrecision get mobiInferKvPrecision =>
       _settings.mobiInferKvPrecision;
   int get mobiInferMemoryBudgetMb => _settings.mobiInferMemoryBudgetMb;
+  LlamaSpeculativeMode get llamaSpeculativeMode =>
+      _settings.llamaSpeculativeMode;
+  String get llamaDraftPath => _settings.llamaDraftPath;
+  int get llamaDraftMax => _settings.llamaDraftMax;
+  MobiInferSpeculativeMode get mobiInferSpeculativeMode =>
+      _settings.mobiInferSpeculativeMode;
+  String get mobiInferDraftPath => _settings.mobiInferDraftPath;
+  int get mobiInferDraftMax => _settings.mobiInferDraftMax;
   bool get preloadWithLazyNgram => _settings.preloadWithLazyNgram;
   int get preloadBudgetMiB => _settings.preloadBudgetMiB;
   bool get hotExperts => _settings.hotExperts;
@@ -295,6 +303,21 @@ class ServerConfigProvider extends ChangeNotifier {
       ),
     ),
   );
+
+  Future<void> updateLlamaSpeculativeMode(LlamaSpeculativeMode value) =>
+      _apply(_settings.copyWith(llamaSpeculativeMode: value));
+  Future<void> updateLlamaDraftPath(String value) =>
+      _apply(_settings.copyWith(llamaDraftPath: value));
+  Future<void> updateLlamaDraftMax(int value) =>
+      _apply(_settings.copyWith(llamaDraftMax: value.clamp(1, 16)));
+  Future<void> updateMobiInferSpeculativeMode(MobiInferSpeculativeMode value) =>
+      _apply(_settings.copyWith(mobiInferSpeculativeMode: value));
+  Future<void> updateMobiInferDraftPath(String value) =>
+      _apply(_settings.copyWith(mobiInferDraftPath: value));
+  Future<void> updateMobiInferDraftMax(int value) =>
+      _apply(_settings.copyWith(mobiInferDraftMax: value.clamp(0, 6)));
+
+  Future<List<ModelDescriptor>> draftModels() => _modelRepository.listModels();
 
   Future<void> updatePreloadWithLazyNgram(bool value) {
     return _apply(_settings.copyWith(preloadWithLazyNgram: value));
@@ -600,6 +623,12 @@ class ServerConfigProvider extends ChangeNotifier {
         a.cacheTypeV == b.cacheTypeV &&
         a.mobiInferKvPrecision == b.mobiInferKvPrecision &&
         a.mobiInferMemoryBudgetMb == b.mobiInferMemoryBudgetMb &&
+        a.llamaSpeculativeMode == b.llamaSpeculativeMode &&
+        a.llamaDraftPath == b.llamaDraftPath &&
+        a.llamaDraftMax == b.llamaDraftMax &&
+        a.mobiInferSpeculativeMode == b.mobiInferSpeculativeMode &&
+        a.mobiInferDraftPath == b.mobiInferDraftPath &&
+        a.mobiInferDraftMax == b.mobiInferDraftMax &&
         a.preloadWithLazyNgram == b.preloadWithLazyNgram &&
         a.preloadBudgetMiB == b.preloadBudgetMiB &&
         a.hotExperts == b.hotExperts &&

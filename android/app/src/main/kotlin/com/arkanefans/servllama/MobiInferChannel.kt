@@ -61,6 +61,13 @@ internal class MobiInferChannel(private val app: Context, messenger: BinaryMesse
         val contextSize = call.argument<Int>("contextSize") ?: 4096
         val memoryBudgetMb = call.argument<Int>("memoryBudgetMb") ?: 10200
         val kvPrecision = call.argument<String>("kvPrecision") ?: "auto"
+        val speculativeMode = call.argument<String>("speculativeMode") ?: "auto"
+        val draftPath = call.argument<String>("draftPath").orEmpty()
+        val draftMax = call.argument<Int>("draftMax") ?: 0
+        if (!MobiInferSpeculation.valid(speculativeMode, draftPath, draftMax)) {
+            result.error("spec_setup_failed", "Invalid MobiInfer speculative options", null)
+            return
+        }
         if (!MobiInferOptions.valid(contextSize, memoryBudgetMb, kvPrecision)) {
             result.error("invalid_args", "Invalid MobiInfer context, memory budget or KV precision", null)
             return
@@ -78,6 +85,9 @@ internal class MobiInferChannel(private val app: Context, messenger: BinaryMesse
             putInt("port", port)
             putInt("contextSize", contextSize)
             putString("kvPrecision", kvPrecision)
+            putString("speculativeMode", speculativeMode)
+            putString("draftPath", draftPath)
+            putInt("draftMax", draftMax)
             putInt("cpuThreads", (call.argument<Int>("cpuThreads") ?: 8).coerceIn(1, 16))
             putInt("memoryBudgetMb", memoryBudgetMb)
         }
@@ -108,6 +118,7 @@ internal class MobiInferChannel(private val app: Context, messenger: BinaryMesse
                         "contextSize" to data.getInt("contextSize"),
                         "startupBudgetMb" to data.getInt("startupBudgetMb"),
                         "kvPaged" to data.getBoolean("kvPaged"),
+                        "activeDraftFamily" to data.getString("activeDraftFamily"),
                     ))
                     startReply = null
                 } else {

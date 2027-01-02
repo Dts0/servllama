@@ -35,6 +35,12 @@ class ServerLaunchSettingsLoader {
     final mobiInferKv = await _kvStorage.getString(
       ServerPrefsKeys.mobiInferKvPrecision,
     );
+    final llamaSpec = await _kvStorage.getString(
+      ServerPrefsKeys.llamaSpeculativeMode,
+    );
+    final mobiSpec = await _kvStorage.getString(
+      ServerPrefsKeys.mobiInferSpeculativeMode,
+    );
     return ServerLaunchSettings(
       listenMode: _readListenMode(
         await _kvStorage.getString(ServerPrefsKeys.listenMode),
@@ -100,6 +106,26 @@ class ServerLaunchSettingsLoader {
         await _kvStorage.getInt(ServerPrefsKeys.mobiInferMemoryBudgetMb) ??
             ServerLaunchSettings.defaultMobiInferMemoryBudgetMb,
       ),
+      llamaSpeculativeMode: LlamaSpeculativeMode.values.firstWhere(
+        (value) => value.name == llamaSpec,
+        orElse: () => LlamaSpeculativeMode.manual,
+      ),
+      llamaDraftPath:
+          await _kvStorage.getString(ServerPrefsKeys.llamaDraftPath) ?? '',
+      llamaDraftMax:
+          (await _kvStorage.getInt(ServerPrefsKeys.llamaDraftMax) ?? 3).clamp(
+            1,
+            16,
+          ),
+      mobiInferSpeculativeMode: MobiInferSpeculativeMode.values.firstWhere(
+        (value) => value.name == mobiSpec,
+        orElse: () => MobiInferSpeculativeMode.auto,
+      ),
+      mobiInferDraftPath:
+          await _kvStorage.getString(ServerPrefsKeys.mobiInferDraftPath) ?? '',
+      mobiInferDraftMax:
+          (await _kvStorage.getInt(ServerPrefsKeys.mobiInferDraftMax) ?? 0)
+              .clamp(0, 6),
       preloadWithLazyNgram:
           await _kvStorage.getBool(ServerPrefsKeys.preloadWithLazyNgram) ??
           false,
@@ -190,6 +216,30 @@ class ServerLaunchSettingsLoader {
       ServerLaunchSettings.normalizeMobiInferBudget(
         settings.mobiInferMemoryBudgetMb,
       ),
+    );
+    await _kvStorage.setString(
+      ServerPrefsKeys.llamaSpeculativeMode,
+      settings.llamaSpeculativeMode.name,
+    );
+    await _kvStorage.setString(
+      ServerPrefsKeys.llamaDraftPath,
+      settings.llamaDraftPath,
+    );
+    await _kvStorage.setInt(
+      ServerPrefsKeys.llamaDraftMax,
+      settings.llamaDraftMax.clamp(1, 16),
+    );
+    await _kvStorage.setString(
+      ServerPrefsKeys.mobiInferSpeculativeMode,
+      settings.mobiInferSpeculativeMode.name,
+    );
+    await _kvStorage.setString(
+      ServerPrefsKeys.mobiInferDraftPath,
+      settings.mobiInferDraftPath,
+    );
+    await _kvStorage.setInt(
+      ServerPrefsKeys.mobiInferDraftMax,
+      settings.mobiInferDraftMax.clamp(0, 6),
     );
     await _kvStorage.setBool(ServerPrefsKeys.hotExperts, settings.hotExperts);
     await _kvStorage.setInt(

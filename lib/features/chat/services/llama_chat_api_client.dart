@@ -203,6 +203,13 @@ class LlamaChatApiClient {
         for (final chunk in emitter.text(parsed.content)) {
           yield chunk;
         }
+        if (usage != null &&
+            (metrics?.inputTokens != null || metrics?.outputTokens != null)) {
+          yield Usage(
+            inputTokens: metrics?.inputTokens,
+            outputTokens: metrics?.outputTokens,
+          );
+        }
         stopReason = parsed.stopReason ?? stopReason;
       }
       if (!cancelToken.isCancelled) {

@@ -26,6 +26,8 @@ void main() {
     int context = 64000,
     MobiInferKvPrecision precision = MobiInferKvPrecision.auto,
     int budget = 10200,
+    MobiInferSpeculativeMode speculative = MobiInferSpeculativeMode.auto,
+    int draftMax = 0,
   }) => adapter.start(
     modelId: MobiInferModelStore.modelId,
     settings: ServerLaunchSettings(
@@ -33,6 +35,8 @@ void main() {
       contextSize: context,
       mobiInferKvPrecision: precision,
       mobiInferMemoryBudgetMb: budget,
+      mobiInferSpeculativeMode: speculative,
+      mobiInferDraftMax: draftMax,
       cpuThreads: 8,
       port: 18080,
       apiKey: 'private-key',
@@ -83,6 +87,7 @@ void main() {
       expect(result.host, '127.0.0.1');
       expect(result.activeModelId, MobiInferModelStore.modelId);
       expect(result.activeModelName, 'server-alias');
+      expect(result.contextCapacityTokens, 64000);
       expect(calls.last.arguments, {
         'modelDir': '/test/hq2',
         'host': '127.0.0.1',
@@ -90,6 +95,9 @@ void main() {
         'contextSize': 64000,
         'kvPrecision': 'auto',
         'memoryBudgetMb': 10200,
+        'speculativeMode': 'auto',
+        'draftPath': '',
+        'draftMax': 0,
         'cpuThreads': 8,
         'apiKey': 'private-key',
       });
@@ -97,6 +105,51 @@ void main() {
       await adapter.stop(onPhase: (_) {});
       expect(calls.last.method, 'stop');
       expect(adapter.hasResources, isFalse);
+    },
+  );
+
+  test(
+    'explicit MobiInfer speculation is verified and mismatch releases the helper',
+    () async {
+      for (final (mode, family, depth) in [
+        (MobiInferSpeculativeMode.disabled, '', 0),
+        (MobiInferSpeculativeMode.bundledSpine, 'draft-dflashspine', 4),
+      ]) {
+        launch = () async => {
+          'port': 18080,
+          'modelId': 'server-alias',
+          'contextSize': calls.last.arguments['contextSize'],
+          'startupBudgetMb': 10200,
+          'kvPaged': true,
+          'activeDraftFamily': family,
+        };
+        await start(speculative: mode, draftMax: depth);
+        final args = calls.last.arguments as Map;
+        expect(args['speculativeMode'], mode.name);
+        expect(args['draftMax'], depth);
+        expect(args['draftPath'], '');
+        await adapter.stop(onPhase: (_) {});
+      }
+      launch = () async => {
+        'port': 18080,
+        'modelId': 'server-alias',
+        'contextSize': 64000,
+        'startupBudgetMb': 10200,
+        'kvPaged': true,
+        'activeDraftFamily': '',
+      };
+      await expectLater(
+        start(speculative: MobiInferSpeculativeMode.bundledSpine),
+        throwsA(
+          isA<EngineAdapterException>().having(
+            (e) => e.kind,
+            'kind',
+            EngineRuntimeErrorKind.speculativeUnavailable,
+          ),
+        ),
+      );
+      expect(adapter.hasResources, isFalse);
+      expect(calls.last.method, 'stop');
     },
   );
 

@@ -18,6 +18,37 @@ void main() {
   });
 
   test(
+    'speculative settings are independently persisted and reset for both engines',
+    () async {
+      final before = await loader.load();
+      expect(before.llamaSpeculativeMode, LlamaSpeculativeMode.manual);
+      expect(before.mobiInferSpeculativeMode, MobiInferSpeculativeMode.auto);
+      await loader.save(
+        before.copyWith(
+          llamaSpeculativeMode: LlamaSpeculativeMode.dflash2,
+          llamaDraftPath: '/llama/draft.gguf',
+          llamaDraftMax: 7,
+          mobiInferSpeculativeMode: MobiInferSpeculativeMode.dspark,
+          mobiInferDraftPath: '/mobi/draft.gguf',
+          mobiInferDraftMax: 4,
+        ),
+      );
+      final after = await loader.load();
+      expect(after.llamaSpeculativeMode, LlamaSpeculativeMode.dflash2);
+      expect(after.llamaDraftPath, '/llama/draft.gguf');
+      expect(after.llamaDraftMax, 7);
+      expect(after.mobiInferSpeculativeMode, MobiInferSpeculativeMode.dspark);
+      expect(after.mobiInferDraftPath, '/mobi/draft.gguf');
+      expect(after.mobiInferDraftMax, 4);
+      await loader.save(const ServerLaunchSettings());
+      final reset = await loader.load();
+      expect(reset.llamaSpeculativeMode, LlamaSpeculativeMode.manual);
+      expect(reset.mobiInferSpeculativeMode, MobiInferSpeculativeMode.auto);
+      expect(reset.llamaDraftPath, isEmpty);
+      expect(reset.mobiInferDraftPath, isEmpty);
+    },
+  );
+  test(
     'preserves lazy mode and defaults unknown preferences to auto',
     () async {
       expect((await loader.load()).lazyMode, LlamaLazyMode.auto);

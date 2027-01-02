@@ -4,6 +4,7 @@ import 'package:servllama/features/assistants/models/assistant.dart';
 import 'package:servllama/features/assistants/providers/assistant_provider.dart';
 import 'package:servllama/features/chat/models/chat_run_config.dart';
 import 'package:servllama/features/chat/models/chat_context_usage.dart';
+import 'package:servllama/features/chat/services/chat_context_estimator.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:servllama/core/database/app_database.dart';
@@ -580,7 +581,7 @@ class ChatProvider extends ChangeNotifier {
 
   /// Changes for all inputs that could make a backend measurement stale.
   /// The indicator uses this as an async generation guard, not as stored data.
-  String get contextUsageKey => jsonEncode([
+  String get contextHistoryKey => jsonEncode([
     _bindingKey,
     currentModelId,
     selectedSession?.id,
@@ -588,9 +589,83 @@ class ChatProvider extends ChangeNotifier {
     visibleMessagesRevision,
     isLoadingMessages,
     isSending,
-    inputText,
-    pendingImageAttachments,
   ]);
+
+  String get contextUsageKey =>
+      jsonEncode([contextHistoryKey, inputText, pendingImageAttachments]);
+
+  ValueListenable<ChatContextUsage?> get liveContextUsage =>
+      _generation.liveContextUsage;
+
+  ChatContextUsage? get currentLiveContextUsage =>
+      isSending && _generation.contextConversationId == selectedSession?.id
+      ? liveContextUsage.value
+      : null;
+
+  int get contextDraftEstimate => ChatContextEstimator.draft(
+    inputText,
+    hasImages: pendingImageAttachments.isNotEmpty,
+  );
+
+  /// One asynchronous prefix snapshot per structural conversation revision.
+  /// The indicator adds edits separately, without loading history per key.
+  Future<ChatContextUsage> loadContextHistory() async {
+    if (isLoadingMessages) return const ChatContextUsage();
+    final key = contextHistoryKey;
+    final session = selectedSession;
+    final system = currentAssistant?.instructions ?? '';
+    if (session == null || session.messageIds.isEmpty) {
+      return ChatContextEstimator.history(const [], system);
+    }
+    final config = _contextMeasurementConfiguration();
+    final messages = await _repository.loadAllMessages(session);
+    if (_disposed || key != contextHistoryKey) return const ChatContextUsage();
+    final complete =
+        messages.length == session.messageIds.length &&
+        messages.isNotEmpty &&
+        messages.last.id == session.messageIds.last;
+    final actual = !isSending && config != null && complete
+        ? _measuredContext(messages, config)
+        : null;
+    if (actual != null) return ChatContextUsage(usedTokens: actual);
+    // Long, paginated histories are counted off the UI isolate.
+    final estimate = await compute(ChatContextEstimator.historySnapshot, (
+      messages,
+      system,
+    ));
+    return !_disposed && key == contextHistoryKey
+        ? (complete
+              ? estimate
+              : ChatContextUsage(
+                  usedTokens: estimate.usedTokens,
+                  isEstimated: true,
+                  omitsImages: estimate.omitsImages,
+                  partialEstimate: true,
+                ))
+        : const ChatContextUsage();
+  }
+
+  int? _measuredContext(
+    List<ChatMessageRecord> messages,
+    ChatRunConfig config,
+  ) {
+    if (messages.isEmpty) return null;
+    final metrics = messages.last.generationMetrics;
+    if (metrics?.contextKey == null ||
+        metrics?.modelId != config.modelId ||
+        metrics?.connectionId != config.connection.id) {
+      return null;
+    }
+    return ChatContextUsage.currentTokens(
+      messages: messages,
+      modelId: config.modelId,
+      connectionId: config.connection.id,
+      expectedContextKey: ChatRunner.historyContextKey(
+        config,
+        messages.take(messages.length - 1).toList(growable: false),
+      ),
+    );
+  }
 
   /// Reads the complete current prefix, not the paginated UI message window.
   /// No tokenizer/character heuristic, cumulative billing sum, or credentials
@@ -624,15 +699,7 @@ class ChatProvider extends ChangeNotifier {
     final key = contextUsageKey;
     final messages = await _repository.loadAllMessages(session);
     if (_disposed || key != contextUsageKey || messages.isEmpty) return null;
-    return ChatContextUsage.currentTokens(
-      messages: messages,
-      modelId: config.modelId,
-      connectionId: config.connection.id,
-      expectedContextKey: ChatRunner.historyContextKey(
-        config,
-        messages.take(messages.length - 1).toList(growable: false),
-      ),
-    );
+    return _measuredContext(messages, config);
   }
 
   // Must mirror the generation snapshot, but never read credentials or start
@@ -656,13 +723,18 @@ class ChatProvider extends ChangeNotifier {
             protocol: AiProtocol.openai,
             baseUrl: '${runtime.baseUrl}/v1',
           );
-    final modelId = remote
-        ? target.modelId
-        : runtime.activeModelName ?? targetAsset?.runtimeId;
+    // Generation addresses the local library runtime id, not the backend's
+    // display alias. Mirror its capabilities too, so the history hash agrees.
+    final modelId = remote ? target.modelId : targetAsset?.runtimeId;
     if (connection == null || modelId == null) return null;
     return ChatRunConfig(
       assistant: Assistant.fromJson(assistant.toJson()),
-      connection: connection,
+      connection: remote
+          ? connection
+          : connection.changed({
+              'models': [modelId],
+              'modelCapabilities': {modelId: targetCapabilities.toJson()},
+            }),
       key: '',
       modelId: modelId,
       isLocal: !remote,

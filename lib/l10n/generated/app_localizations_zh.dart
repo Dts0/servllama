@@ -511,6 +511,106 @@ class AppLocalizationsZh extends AppLocalizations {
       '与 llama.cpp 共用。此处只设置 OpenMP 线程数，MobiInfer 的推理线程由后端管理。';
 
   @override
+  String get speculativeTitle => '投机解码';
+
+  @override
+  String get speculativeRestart => '更改后重启本地引擎生效。';
+
+  @override
+  String get speculativeMode => '草稿模式';
+
+  @override
+  String get speculativeManual => '手动 / 保留现有自定义参数';
+
+  @override
+  String get speculativeDisabled => '关闭';
+
+  @override
+  String get speculativeMobiAuto => '自动（内置 DFlashSpine）';
+
+  @override
+  String get speculativeSimple => '独立小草稿模型';
+
+  @override
+  String get speculativeDflashAuto => 'DFlash 系列（识别草稿头）';
+
+  @override
+  String get speculativeMaxDraft => '最大草稿词元数';
+
+  @override
+  String get speculativeMobiDepth => '0 为后端默认；1～6 为请求上限，仍受原生内存和深度策略限制。';
+
+  @override
+  String get speculativeLlamaDepth => '请求上限。草稿训练块大小和原生引擎可能进一步限制实际深度。';
+
+  @override
+  String get speculativeDraftFile => '草稿 GGUF 文件';
+
+  @override
+  String get speculativeNoDraft => '未选择草稿';
+
+  @override
+  String get speculativeDraftHint =>
+      '请选择与主模型配对训练的单文件 GGUF 草稿。应用不会复制文件，请保留访问权限。';
+
+  @override
+  String get speculativeSelectDraft => '选择草稿 GGUF';
+
+  @override
+  String get speculativeFromLibrary => '从模型库选择';
+
+  @override
+  String get speculativeBrowse => '浏览外部文件';
+
+  @override
+  String get speculativeClearDraft => '清除选择';
+
+  @override
+  String get speculativeNoLibraryDraft => '模型库中没有 GGUF，可以浏览外部文件。';
+
+  @override
+  String get speculativeMtpHint =>
+      '主模型内含 MTP / NextN 头时可不选草稿；也可选择与主模型配对导出的 MTP 头 GGUF。';
+
+  @override
+  String get speculativeMobiHint =>
+      '固定 HQ2 模型包内置 DFlashSpine，主模型没有 MTP 头。DFlash2 和 DSpark 需额外选择兼容的 Qwen4 草稿。显式模式会在启动后核验。';
+
+  @override
+  String get speculativeLlamaHint =>
+      '手动模式保留自定义参数。其它模式管理投机解码参数，需移除有冲突的自定义参数或环境变量；显式模式会在启动后核验。';
+
+  @override
+  String get speculativeDsparkNote =>
+      '当前后端支持 DSpark（draft-dspark），尚未确认独立的 DSpark2 模式。不能仅凭文件名判断兼容性。';
+
+  @override
+  String get speculativeInvalidConfig => '投机解码配置无效，请检查草稿文件和配置。';
+
+  @override
+  String get speculativeOverrideConflict => '请移除自定义投机解码参数或环境变量，或者选择手动模式。';
+
+  @override
+  String get speculativeMissingDraft => '请先选择与主模型配对的草稿 GGUF。';
+
+  @override
+  String get speculativeMissingMtp =>
+      '未找到兼容的 MTP / NextN 头，请使用含 MTP 的主模型或选择配对的 MTP 头 GGUF。';
+
+  @override
+  String get speculativeIncompatibleDraft =>
+      '草稿 GGUF 不可读、是分片文件，或与主模型架构、分词器或所选投机类型不兼容。';
+
+  @override
+  String get speculativeInvalidDepth => '草稿深度超过可设置范围或模型训练块大小。';
+
+  @override
+  String get speculativeEmbeddingConflict => '投机解码需要文本生成，不能与嵌入模式同时开启。';
+
+  @override
+  String get speculativeUnavailable => '后端未确认所选投机解码已生效，已取消启动，避免无提示地回退到普通解码。';
+
+  @override
   String get serverConfigSectionNetwork => '网络与访问';
 
   @override
@@ -3237,7 +3337,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchSelectService => '请选择搜索服务，或前往设置添加。';
 
   @override
-  String get chatContextChanged => '发送消息后可获取当前上下文的实际用量。';
+  String get chatContextChanged => '暂未取得可用的词元计数。';
+
+  @override
+  String get chatContextEstimated => '词元预估';
+
+  @override
+  String get chatContextEstimatedNote =>
+      '按文本与对话历史粗略估算。模板、工具及上下文移位等会影响实际用量；输入和生成期间会实时更新。';
+
+  @override
+  String get chatContextPartialEstimateNote => '此草稿估算暂未包含尚未取得的历史消息用量。';
+
+  @override
+  String get chatContextImageEstimateNote => '未取得后端计数时，预估不包含图片词元。';
 
   @override
   String get chatContextUsage => '上下文用量';
@@ -3255,7 +3368,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get chatContextActualNote =>
-      '最近一次回复的用量快照，包含缓存词元，并非累计计费用量。草稿或对话变更后需重新测量。';
+      '最近一轮模型返回的用量快照，包含缓存词元；并非累计计费或实际驻留 KV 页数，上下文移位可能使保留的上下文更短。';
 
   @override
   String get chatContextBackendCapacity => '正在运行的后端报告的上下文上限。';

@@ -1,6 +1,7 @@
 import 'package:servllama/core/models/llama_cpp_backend.dart';
 import 'package:servllama/core/models/server_launch_settings.dart';
 import 'package:servllama/core/services/server_custom_args_parser.dart';
+import 'package:servllama/core/services/speculative_launch_validator.dart';
 
 class ServerLaunchArgsBuilder {
   const ServerLaunchArgsBuilder();
@@ -126,6 +127,7 @@ class ServerLaunchArgsBuilder {
       args.add('--log-disable');
     }
     args.addAll(_offloadArgs(settings, offloadBackend, offloadDeviceName));
+    args.addAll(SpeculativeLaunchValidator.llamaArguments(settings));
     args.addAll(const ServerCustomArgsParser().parse(settings.customArgs));
 
     return args;

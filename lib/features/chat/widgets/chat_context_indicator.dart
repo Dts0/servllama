@@ -8,9 +8,8 @@ import 'package:servllama/features/chat/providers/chat_provider.dart';
 import 'package:servllama/features/chat/services/context_capacity_client.dart';
 import 'package:servllama/features/chat/widgets/chat_context_usage_ring.dart';
 
-/// Reads actual usage independently of the scrolling/paginated chat body.
-/// Measurements are invalidated immediately; late async results cannot revive
-/// another conversation's/model's percentage.
+/// One prefix read per conversation revision and one capacity probe per
+/// running model. Draft edits and stream fragments never issue backend I/O.
 class ChatContextIndicator extends StatefulWidget {
   const ChatContextIndicator({
     super.key,
@@ -31,15 +30,19 @@ class _ChatContextIndicatorState extends State<ChatContextIndicator> {
   late final ContextCapacityClient _client =
       widget.capacityClient ?? ContextCapacityClient();
   ChatContextUsage _usage = const ChatContextUsage();
-  String? _readKey, _capacityKey;
-  Future<int?>? _capacity;
-  bool _refreshQueued = false;
-  int _epoch = 0;
+  ChatContextUsage _history = const ChatContextUsage();
+  String? _historyKey, _capacityKey;
+  String? _capacityAttemptHistory;
+  int? _capacity;
+  bool _refreshQueued = false, _capacityPending = false;
+  int _historyEpoch = 0, _capacityEpoch = 0;
+  Timer? _liveTimer;
 
   @override
   void initState() {
     super.initState();
     widget.provider.addListener(_changed);
+    widget.provider.liveContextUsage.addListener(_liveChanged);
     widget.runtime?.addListener(_changed);
     _changed();
   }
@@ -49,15 +52,18 @@ class _ChatContextIndicatorState extends State<ChatContextIndicator> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.provider != widget.provider) {
       oldWidget.provider.removeListener(_changed);
+      oldWidget.provider.liveContextUsage.removeListener(_liveChanged);
       widget.provider.addListener(_changed);
-      _readKey = null;
+      widget.provider.liveContextUsage.addListener(_liveChanged);
+      _historyKey = null;
+      ++_historyEpoch;
     }
     if (oldWidget.runtime != widget.runtime) {
       oldWidget.runtime?.removeListener(_changed);
       widget.runtime?.addListener(_changed);
-      _readKey = null;
       _capacityKey = null;
       _capacity = null;
+      ++_capacityEpoch;
     }
     _changed();
   }
@@ -67,7 +73,21 @@ class _ChatContextIndicatorState extends State<ChatContextIndicator> {
     _refreshQueued = true;
     scheduleMicrotask(() {
       _refreshQueued = false;
-      if (mounted) unawaited(_refresh());
+      if (mounted) _refresh();
+    });
+  }
+
+  void _liveChanged() {
+    final live = widget.provider.currentLiveContextUsage;
+    if (live == null || !live.isEstimated) {
+      _liveTimer?.cancel();
+      _liveTimer = null;
+      _changed();
+      return;
+    }
+    _liveTimer ??= Timer(const Duration(milliseconds: 100), () {
+      _liveTimer = null;
+      _changed();
     });
   }
 
@@ -76,62 +96,104 @@ class _ChatContextIndicatorState extends State<ChatContextIndicator> {
     final asset = p.targetAsset;
     if (r == null ||
         !r.isRunning ||
-        r.activeEngine != InferenceEngine.llamaCpp ||
+        (r.activeEngine != InferenceEngine.llamaCpp &&
+            r.activeEngine != InferenceEngine.mobiInfer) ||
         p.currentTarget?.isRemote != false ||
         asset == null ||
         asset.runtimeId != r.activeModelId ||
         asset.engine != r.activeEngine.storageValue) {
       return null;
     }
-    return '${r.baseUrl}|${r.activeModelId}|${r.state.startedAt}';
+    return '${r.activeEngine.name}|${r.baseUrl}|${r.activeModelId}|'
+        '${r.state.startedAt}|${r.state.contextCapacityTokens}';
   }
 
-  Future<void> _refresh() async {
-    final capacityKey = _runtimeCapacityKey;
-    final key = '${widget.provider.contextUsageKey}|$capacityKey';
-    if (key == _readKey) return;
-    _readKey = key;
-    final epoch = ++_epoch;
-    // Clear before I/O so edits, drafts, model switches and retries never show
-    // a prior percentage while a replacement request is being resolved.
-    setState(() => _usage = const ChatContextUsage());
-    if (capacityKey != _capacityKey) {
-      _capacityKey = capacityKey;
-      _capacity = capacityKey == null
-          ? Future<int?>.value(null)
-          : _client.fetchLlamaCapacity(
-              baseUrl: widget.runtime!.baseUrl,
-              apiKey: widget.runtime!.apiKey,
-            );
-    }
-    try {
-      final values = await Future.wait<int?>([
-        widget.provider.loadCurrentContextTokens(),
-        _capacity ?? Future<int?>.value(null),
-      ]);
-      if (!mounted ||
-          epoch != _epoch ||
-          key != '${widget.provider.contextUsageKey}|$_runtimeCapacityKey') {
-        return;
+  void _refresh() {
+    final provider = widget.provider;
+    final historyKey = provider.contextHistoryKey;
+    final live = provider.currentLiveContextUsage;
+    if (_historyKey != historyKey) {
+      _history = const ChatContextUsage();
+      ++_historyEpoch;
+      // A live round already owns its input and output summary, so don't
+      // scan an in-flight history. Read it once the finished revision arrives.
+      _historyKey = live == null ? historyKey : null;
+      if (live == null) {
+        unawaited(_readHistory(historyKey, _historyEpoch));
       }
-      // A transient property-read failure can be retried on the next context
-      // change, but never causes polling or provider traffic for every frame.
-      if (capacityKey != null && values[1] == null) _capacityKey = null;
-      setState(
-        () => _usage = ChatContextUsage(
-          usedTokens: values[0],
-          capacityTokens: values[1],
-        ),
-      );
-    } catch (_) {
-      // Storage/transport failure is unknown, never an estimated percentage.
     }
+
+    final capacityKey = _runtimeCapacityKey;
+    if (_capacityKey != capacityKey) {
+      _capacityKey = capacityKey;
+      _capacity = null;
+      _capacityPending = false;
+      _capacityAttemptHistory = null;
+      ++_capacityEpoch;
+    }
+    if (capacityKey != null) {
+      final runtime = widget.runtime!;
+      if (runtime.activeEngine == InferenceEngine.mobiInfer) {
+        // The isolated Android service confirmed this in nativeMoeStats()
+        // after prepare. MobiInfer's HTTP API has no /props or /tokenize.
+        final actual = runtime.state.contextCapacityTokens;
+        _capacity = actual == null || actual <= 0 ? null : actual;
+      } else if (_capacity == null &&
+          !_capacityPending &&
+          _capacityAttemptHistory != historyKey) {
+        _capacityPending = true;
+        _capacityAttemptHistory = historyKey;
+        unawaited(_readCapacity(capacityKey, ++_capacityEpoch));
+      }
+    }
+
+    final next =
+        (live ??
+                _history.withDraft(
+                  provider.contextDraftEstimate,
+                  hasImages: provider.pendingImageAttachments.isNotEmpty,
+                ))
+            .withCapacity(_capacity);
+    if (next != _usage) setState(() => _usage = next);
+  }
+
+  Future<void> _readHistory(String key, int epoch) async {
+    ChatContextUsage history;
+    try {
+      history = await widget.provider.loadContextHistory();
+    } catch (_) {
+      history = const ChatContextUsage();
+    }
+    if (!mounted ||
+        epoch != _historyEpoch ||
+        key != widget.provider.contextHistoryKey) {
+      return;
+    }
+    _history = history;
+    _changed();
+  }
+
+  Future<void> _readCapacity(String key, int epoch) async {
+    final runtime = widget.runtime!;
+    final capacity = await _client.fetchLlamaCapacity(
+      baseUrl: runtime.baseUrl,
+      apiKey: runtime.apiKey,
+    );
+    if (!mounted || epoch != _capacityEpoch || key != _runtimeCapacityKey) {
+      return;
+    }
+    _capacityPending = false;
+    _capacity = capacity;
+    _changed();
   }
 
   @override
   void dispose() {
-    ++_epoch;
+    ++_historyEpoch;
+    ++_capacityEpoch;
+    _liveTimer?.cancel();
     widget.provider.removeListener(_changed);
+    widget.provider.liveContextUsage.removeListener(_liveChanged);
     widget.runtime?.removeListener(_changed);
     if (widget.capacityClient == null) _client.dispose();
     super.dispose();

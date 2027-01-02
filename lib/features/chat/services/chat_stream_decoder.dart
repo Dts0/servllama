@@ -19,34 +19,41 @@ class ChatStreamDecoder {
   final _closedBlocks = <int>{};
   int? _input, _output, _cached;
   GenerationMetrics? _timings;
-  Usage get _usage =>
-      Usage(inputTokens: _input ?? 0, outputTokens: _output ?? 0);
+  bool _outputAfterUsage = false;
   String? _finish;
 
   String _blockId(int index) => '${_emitter.scope}:block:$index';
 
   List<StreamChunk> accept(Map<String, dynamic> data) {
     final chunks = <StreamChunk>[];
+    int? packetInput, packetOutput;
     switch (protocol) {
       case AiProtocol.openai:
-        if (data.containsKey('timings')) {
-          _timings = GenerationMetrics.fromTimings(data['timings']);
-        }
+        final timings = data.containsKey('timings')
+            ? GenerationMetrics.fromTimings(data['timings'])
+            : null;
+        if (timings != null) _timings = timings;
         final usage = data['usage'] as Map?;
         if (usage != null) {
-          _input =
-              GenerationMetrics.tokenCount(usage['prompt_tokens']) ?? _input;
-          _output =
-              GenerationMetrics.tokenCount(usage['completion_tokens']) ??
-              _output;
-          final details = usage['prompt_tokens_details'];
-          if (details is Map) {
-            _cached =
-                GenerationMetrics.tokenCount(details['cached_tokens']) ??
-                _cached;
-          }
-          chunks.add(_usage);
+          packetInput = GenerationMetrics.tokenCount(usage['prompt_tokens']);
+          packetOutput = GenerationMetrics.tokenCount(
+            usage['completion_tokens'],
+          );
         }
+        // Some compatible servers report cumulative usage during streaming
+        // but a fresh timings snapshot in the final packet. The latest
+        // real counters win; an old usage packet must not override them.
+        packetInput ??= timings?.inputTokens;
+        packetOutput ??= timings?.outputTokens;
+        _input = packetInput ?? _input;
+        _output = packetOutput ?? _output;
+        final details = usage?['prompt_tokens_details'];
+        _cached =
+            GenerationMetrics.tokenCount(
+              details is Map ? details['cached_tokens'] : null,
+            ) ??
+            timings?.cachedInputTokens ??
+            _cached;
         for (final choice
             in (data['choices'] as List? ?? []).whereType<Map>().take(1)) {
           _finish = choice['finish_reason'] as String? ?? _finish;
@@ -106,8 +113,10 @@ class ChatStreamDecoder {
             final created = GenerationMetrics.tokenCount(
               usage?['cache_creation_input_tokens'],
             );
-            if (fresh != null) _input = fresh + (_cached ?? 0) + (created ?? 0);
-            chunks.add(_usage);
+            if (fresh != null) {
+              packetInput = fresh + (_cached ?? 0) + (created ?? 0);
+              _input = packetInput;
+            }
           case 'content_block_start':
             if (_parts.containsKey(index)) {
               throw const FormatException('Repeated content block');
@@ -171,17 +180,17 @@ class ChatStreamDecoder {
             _closeBlock(index, chunks);
           case 'message_delta':
             _finish = data['delta']?['stop_reason'] as String? ?? _finish;
-            _output =
-                GenerationMetrics.tokenCount(data['usage']?['output_tokens']) ??
-                _output;
-            chunks.add(_usage);
+            packetOutput = GenerationMetrics.tokenCount(
+              data['usage']?['output_tokens'],
+            );
+            _output = packetOutput ?? _output;
           case 'message_stop':
             _finish ??= 'end_turn';
         }
       case AiProtocol.gemini:
         if (data['usageMetadata'] case final Map usage) {
-          _input =
-              GenerationMetrics.tokenCount(usage['promptTokenCount']) ?? _input;
+          packetInput = GenerationMetrics.tokenCount(usage['promptTokenCount']);
+          _input = packetInput ?? _input;
           _cached =
               GenerationMetrics.tokenCount(usage['cachedContentTokenCount']) ??
               _cached;
@@ -191,8 +200,10 @@ class ChatStreamDecoder {
           final thoughts = GenerationMetrics.tokenCount(
             usage['thoughtsTokenCount'],
           );
-          if (candidates != null) _output = candidates + (thoughts ?? 0);
-          chunks.add(_usage);
+          if (candidates != null) {
+            packetOutput = candidates + (thoughts ?? 0);
+            _output = packetOutput;
+          }
         }
         for (final candidate
             in (data['candidates'] as List? ?? []).whereType<Map>().take(1)) {
@@ -226,6 +237,20 @@ class ChatStreamDecoder {
         if (data['promptFeedback']?['blockReason'] != null) {
           throw StateError('Provider blocked the prompt');
         }
+    }
+    if (chunks.any(
+      (chunk) =>
+          chunk is TextDelta ||
+          chunk is ReasoningDelta ||
+          chunk is ToolCallDelta,
+    )) {
+      _outputAfterUsage = true;
+    }
+    if (packetOutput != null) {
+      _outputAfterUsage = false;
+    }
+    if (packetInput != null || packetOutput != null) {
+      chunks.add(Usage(inputTokens: packetInput, outputTokens: packetOutput));
     }
     if (_parts.length > 2048) {
       throw const FormatException('Provider response limit exceeded');
@@ -325,7 +350,6 @@ class ChatStreamDecoder {
         _closeCall(index, chunks);
       }
     }
-    chunks.add(_usage);
     chunks.add(
       Finish(
         stopReason: _finish!,
@@ -340,11 +364,16 @@ class ChatStreamDecoder {
               'STOP',
               'MAX_TOKENS',
             }.contains(_finish)
-            ? (_timings ?? const GenerationMetrics()).withUsage(
-                inputTokens: _input,
-                outputTokens: _output,
-                cachedInputTokens: _cached,
-              )
+            ? (_outputAfterUsage
+                  ? GenerationMetrics(
+                      inputTokens: _input ?? _timings?.inputTokens,
+                      cachedInputTokens: _cached ?? _timings?.cachedInputTokens,
+                    )
+                  : (_timings ?? const GenerationMetrics()).withUsage(
+                      inputTokens: _input,
+                      outputTokens: _output,
+                      cachedInputTokens: _cached,
+                    ))
             : null,
         providerParts: List.unmodifiable(_parts.values),
       ),

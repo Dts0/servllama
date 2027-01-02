@@ -17,6 +17,14 @@ class ServerPrefsKeys {
   static const String mobiInferKvPrecision = 'server.mobiinfer.kv_precision';
   static const String mobiInferMemoryBudgetMb =
       'server.mobiinfer.memory_budget_mb';
+  static const String llamaSpeculativeMode =
+      'server.llama_cpp_speculative_mode';
+  static const String llamaDraftPath = 'server.llama_cpp_draft_path';
+  static const String llamaDraftMax = 'server.llama_cpp_draft_max';
+  static const String mobiInferSpeculativeMode =
+      'server.mobiinfer.speculative_mode';
+  static const String mobiInferDraftPath = 'server.mobiinfer.draft_path';
+  static const String mobiInferDraftMax = 'server.mobiinfer.draft_max';
   static const String preloadWithLazyNgram =
       'server.llama_cpp_preload_with_lazy_ngram';
   static const String preloadBudgetMiB = 'server.llama_cpp_preload_budget_mib';

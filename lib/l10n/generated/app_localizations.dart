@@ -1052,6 +1052,192 @@ abstract class AppLocalizations {
   /// **'Shared with llama.cpp. Only sets OpenMP threads here. MobiInfer manages inference threads separately.'**
   String get mobiInferThreads;
 
+  /// No description provided for @speculativeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Speculative decoding'**
+  String get speculativeTitle;
+
+  /// No description provided for @speculativeRestart.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop and restart the local engine to apply changes.'**
+  String get speculativeRestart;
+
+  /// No description provided for @speculativeMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft mode'**
+  String get speculativeMode;
+
+  /// No description provided for @speculativeManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual / existing arguments'**
+  String get speculativeManual;
+
+  /// No description provided for @speculativeDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Disabled'**
+  String get speculativeDisabled;
+
+  /// No description provided for @speculativeMobiAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto (bundled DFlashSpine)'**
+  String get speculativeMobiAuto;
+
+  /// No description provided for @speculativeSimple.
+  ///
+  /// In en, this message translates to:
+  /// **'Small draft model'**
+  String get speculativeSimple;
+
+  /// No description provided for @speculativeDflashAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'DFlash family (detect head)'**
+  String get speculativeDflashAuto;
+
+  /// No description provided for @speculativeMaxDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum draft tokens'**
+  String get speculativeMaxDraft;
+
+  /// No description provided for @speculativeMobiDepth.
+  ///
+  /// In en, this message translates to:
+  /// **'0 uses the runtime default; 1–6 sets the requested upper bound. Native memory/depth policies still apply.'**
+  String get speculativeMobiDepth;
+
+  /// No description provided for @speculativeLlamaDepth.
+  ///
+  /// In en, this message translates to:
+  /// **'Requested upper bound. The trained draft block and native engine can further limit it.'**
+  String get speculativeLlamaDepth;
+
+  /// No description provided for @speculativeDraftFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft GGUF'**
+  String get speculativeDraftFile;
+
+  /// No description provided for @speculativeNoDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'No draft selected'**
+  String get speculativeNoDraft;
+
+  /// No description provided for @speculativeDraftHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a single, compatible draft GGUF trained for this target. The file must remain accessible; no copy is made.'**
+  String get speculativeDraftHint;
+
+  /// No description provided for @speculativeSelectDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a draft GGUF'**
+  String get speculativeSelectDraft;
+
+  /// No description provided for @speculativeFromLibrary.
+  ///
+  /// In en, this message translates to:
+  /// **'From model library'**
+  String get speculativeFromLibrary;
+
+  /// No description provided for @speculativeBrowse.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse external file'**
+  String get speculativeBrowse;
+
+  /// No description provided for @speculativeClearDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear selection'**
+  String get speculativeClearDraft;
+
+  /// No description provided for @speculativeNoLibraryDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'No imported GGUF found. Browse an external file instead.'**
+  String get speculativeNoLibraryDraft;
+
+  /// No description provided for @speculativeMtpHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave the draft empty for a built-in MTP/NextN head, or select a matching exported MTP head GGUF.'**
+  String get speculativeMtpHint;
+
+  /// No description provided for @speculativeMobiHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The fixed HQ2 package contains DFlashSpine, not MTP. DFlash2 and DSpark need an additional compatible Qwen4 draft. Explicit modes are verified after startup.'**
+  String get speculativeMobiHint;
+
+  /// No description provided for @speculativeLlamaHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual preserves custom arguments. Other modes manage speculative flags; remove competing custom arguments or environment overrides. Explicit modes are verified after startup.'**
+  String get speculativeLlamaHint;
+
+  /// No description provided for @speculativeDsparkNote.
+  ///
+  /// In en, this message translates to:
+  /// **'This runtime supports DSpark (draft-dspark). No separate DSpark2 mode is verified; a filename alone does not establish compatibility.'**
+  String get speculativeDsparkNote;
+
+  /// No description provided for @speculativeInvalidConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid speculative configuration. Check the draft file and settings.'**
+  String get speculativeInvalidConfig;
+
+  /// No description provided for @speculativeOverrideConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove custom speculative flags or environment overrides, or select Manual.'**
+  String get speculativeOverrideConflict;
+
+  /// No description provided for @speculativeMissingDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Select a compatible draft GGUF before starting.'**
+  String get speculativeMissingDraft;
+
+  /// No description provided for @speculativeMissingMtp.
+  ///
+  /// In en, this message translates to:
+  /// **'No compatible MTP/NextN head was found. Use a target with MTP or provide its matching head GGUF.'**
+  String get speculativeMissingMtp;
+
+  /// No description provided for @speculativeIncompatibleDraft.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft GGUF is unreadable, sharded, or incompatible with the target architecture, tokenizer or selected speculative type.'**
+  String get speculativeIncompatibleDraft;
+
+  /// No description provided for @speculativeInvalidDepth.
+  ///
+  /// In en, this message translates to:
+  /// **'Draft length exceeds the supported range or trained block size.'**
+  String get speculativeInvalidDepth;
+
+  /// No description provided for @speculativeEmbeddingConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Speculative decoding requires text generation, not embedding mode.'**
+  String get speculativeEmbeddingConflict;
+
+  /// No description provided for @speculativeUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The backend did not confirm the selected speculative decoder. Startup was cancelled instead of silently falling back.'**
+  String get speculativeUnavailable;
+
   /// No description provided for @serverConfigSectionNetwork.
   ///
   /// In en, this message translates to:
@@ -6176,8 +6362,32 @@ abstract class AppLocalizations {
   /// No description provided for @chatContextChanged.
   ///
   /// In en, this message translates to:
-  /// **'Send a message to measure the current context.'**
+  /// **'No usable token count yet.'**
   String get chatContextChanged;
+
+  /// No description provided for @chatContextEstimated.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimated tokens'**
+  String get chatContextEstimated;
+
+  /// No description provided for @chatContextEstimatedNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Approximate text and chat history only; template, tool and context-shift behavior can change the real usage. The estimate updates as you type and generate.'**
+  String get chatContextEstimatedNote;
+
+  /// No description provided for @chatContextPartialEstimateNote.
+  ///
+  /// In en, this message translates to:
+  /// **'History is not yet counted in this draft estimate.'**
+  String get chatContextPartialEstimateNote;
+
+  /// No description provided for @chatContextImageEstimateNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Image tokens are not included where a backend count is unavailable.'**
+  String get chatContextImageEstimateNote;
 
   /// No description provided for @chatContextUsage.
   ///
@@ -6206,7 +6416,7 @@ abstract class AppLocalizations {
   /// No description provided for @chatContextActualNote.
   ///
   /// In en, this message translates to:
-  /// **'Latest response usage snapshot, including cached tokens; not cumulative billing. Drafts and changed conversations require a new measurement.'**
+  /// **'Latest model-round backend usage snapshot, including cached tokens; not cumulative billing or a measurement of resident KV pages. Context shifting can make the retained context smaller.'**
   String get chatContextActualNote;
 
   /// No description provided for @chatContextBackendCapacity.

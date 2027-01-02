@@ -9,6 +9,8 @@ import 'package:servllama/core/models/server_launch_settings.dart';
 import 'package:servllama/core/services/engines/inference_engine_adapter.dart';
 import 'package:servllama/core/services/mobiinfer_model_store.dart';
 import 'package:servllama/core/services/server_launch_settings_loader.dart';
+import 'package:servllama/core/services/speculative_launch_validator.dart';
+import 'package:path/path.dart' as p;
 
 /// The private Android service owns one HQ2 NPU model and its OpenAI listener.
 /// The library id remains stable even if the server advertises a different alias.
@@ -110,6 +112,19 @@ class MobiInferEngineAdapter implements InferenceEngineAdapter {
           EngineRuntimeErrorKind.mobiInferKvConflict,
         );
       }
+      final speculative = settings.mobiInferSpeculativeMode;
+      try {
+        await SpeculativeLaunchValidator.validateMobi(
+          settings,
+          p.join(directory.path, 'models', 'qwen4-les-hexagon.gguf'),
+        );
+      } on SpeculativeSettingsException catch (error) {
+        throw EngineAdapterException(
+          EngineRuntimeErrorKind.speculativeConfiguration,
+          detail: error.reason.name,
+        );
+      }
+      check();
       onPhase(RuntimePhase.loadingModel);
       check();
       _owned = true;
@@ -126,6 +141,11 @@ class MobiInferEngineAdapter implements InferenceEngineAdapter {
         'contextSize': context,
         'kvPrecision': precision.name,
         'memoryBudgetMb': budget,
+        'speculativeMode': speculative.name,
+        'draftPath': speculative.usesExternalDraft
+            ? settings.mobiInferDraftPath
+            : '',
+        'draftMax': settings.mobiInferDraftMax,
         'cpuThreads': settings.cpuThreads,
         'apiKey': settings.apiKey,
       });
@@ -155,13 +175,28 @@ class MobiInferEngineAdapter implements InferenceEngineAdapter {
           EngineRuntimeErrorKind.serverStartFailed,
         );
       }
+      final actualDraft = ready?['activeDraftFamily'];
+      final expectedDraft = switch (speculative) {
+        MobiInferSpeculativeMode.auto =>
+          settings.mobiInferDraftMax > 0 ? 'draft-dflashspine' : null,
+        MobiInferSpeculativeMode.disabled => '',
+        MobiInferSpeculativeMode.bundledSpine => 'draft-dflashspine',
+        MobiInferSpeculativeMode.dflash2 => 'draft-dflash',
+        MobiInferSpeculativeMode.dspark => 'draft-dspark',
+      };
+      if (expectedDraft != null && expectedDraft != actualDraft) {
+        throw const EngineAdapterException(
+          EngineRuntimeErrorKind.speculativeUnavailable,
+        );
+      }
       _running = true;
       _changes.add(true);
       _watchdog = Timer.periodic(const Duration(seconds: 3), (_) => _poll(run));
       AppLogger.instance.info(
         'MobiInfer v0.5.15 HQ2 ready, backend=NPU_HEXAGON, '
         'ctx=$actualContext, requestedKV=${precision.name}, '
-        'kvPaged=$paged, startupBudgetMB=$actualBudget',
+        'kvPaged=$paged, startupBudgetMB=$actualBudget, '
+        'speculative=${speculative.name}, activeDraft=${actualDraft is String && const {"", "draft-dflashspine", "draft-dspine", "draft-dflash", "draft-dspark"}.contains(actualDraft) ? actualDraft : "unknown"}',
         channel: LogChannel.engine,
         inMemory: true,
       );
@@ -170,6 +205,7 @@ class MobiInferEngineAdapter implements InferenceEngineAdapter {
         port: settings.port,
         activeModelId: modelId,
         activeModelName: alias,
+        contextCapacityTokens: actualContext,
       );
     } catch (error) {
       check();
@@ -183,6 +219,9 @@ class MobiInferEngineAdapter implements InferenceEngineAdapter {
           'port_in_use' => EngineRuntimeErrorKind.portInUse,
           'context_limit' => EngineRuntimeErrorKind.mobiInferContextLimit,
           'kv_setup_failed' => EngineRuntimeErrorKind.mobiInferKvSetupFailed,
+          'spec_setup_failed' =>
+            EngineRuntimeErrorKind.speculativeConfiguration,
+          'spec_unavailable' => EngineRuntimeErrorKind.speculativeUnavailable,
           'invalid_args' || 'busy' => EngineRuntimeErrorKind.serverStartFailed,
           _ => EngineRuntimeErrorKind.modelLoadFailed,
         };

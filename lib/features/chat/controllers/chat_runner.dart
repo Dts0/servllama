@@ -1,4 +1,6 @@
 import 'package:servllama/features/chat/models/generation_metrics.dart';
+import 'package:servllama/features/chat/models/chat_context_usage.dart';
+import 'package:servllama/features/chat/services/chat_context_estimator.dart';
 import 'package:servllama/features/agent/services/agent_tool_service.dart';
 import 'package:servllama/features/chat/models/message_part.dart';
 import 'dart:async';
@@ -98,6 +100,24 @@ class ChatRunner extends ChangeNotifier {
   List<String> _pendingImageAttachments = <String>[];
 
   bool get isSending => _isSending;
+  final liveContextUsage = ValueNotifier<ChatContextUsage?>(null);
+  ChatContextProgress? _contextProgress;
+  String? get contextConversationId => _conversationId;
+
+  void _startContextRound(ChatContextUsage prompt) {
+    if (_isDisposed) return;
+    _contextProgress = ChatContextProgress(prompt);
+    liveContextUsage.value = _contextProgress!.usage;
+  }
+
+  void _trackContext(StreamChunk event) {
+    if (_isDisposed) return;
+    final progress = _contextProgress;
+    if (progress == null) return;
+    progress.accept(event);
+    liveContextUsage.value = progress.usage;
+  }
+
   String? get stopReason =>
       _isSending || _conversation.selectedSession?.id != _stopConversationId
       ? null
@@ -565,7 +585,9 @@ class ChatRunner extends ChangeNotifier {
     } finally {
       await foreground.release('chat');
       _isSending = false;
+      _contextProgress = null;
       if (!_isDisposed) {
+        liveContextUsage.value = null;
         notifyListeners();
       }
     }
@@ -637,6 +659,12 @@ class ChatRunner extends ChangeNotifier {
     };
     Object? failure;
     _conversationId = session.id;
+    _startContextRound(
+      ChatContextEstimator.history(
+        promptMessages ?? sessionMessages,
+        assistant?.instructions ?? '',
+      ),
+    );
     _stopReason = null;
     _stopConversationId = session.id;
     final completedVersionId = versionId ?? _idGenerator.generate('version');
@@ -719,6 +747,7 @@ class ChatRunner extends ChangeNotifier {
         if (_isDisposed) {
           return;
         }
+        _trackContext(delta);
         if (delta is Finish) roundMetrics.add(delta.generationMetrics);
         final currentDraft = _draftAssistantMessage;
         if (currentDraft == null) {
@@ -1077,6 +1106,10 @@ class ChatRunner extends ChangeNotifier {
         if (token.isCancelled) throw token.cancelError!;
         final text = StringBuffer();
         final system = config.system + (toolSession?.skillInstructions ?? '');
+        final tools = config.capabilities.supportsTools
+            ? (toolSession?.definitions ?? <AiTool>[])
+            : <AiTool>[];
+        _startContextRound(ChatContextEstimator.round(turns, system, tools));
         Finish? completed;
         final calls = <AiToolCall>[];
         final openCalls = <String>{};
@@ -1091,9 +1124,7 @@ class ChatRunner extends ChangeNotifier {
           cancelToken: token,
           runId: _runId,
           system: system,
-          tools: config.capabilities.supportsTools
-              ? (toolSession?.definitions ?? [])
-              : const [],
+          tools: tools,
           temperature: config.assistant.temperature,
           reasoningLevel: config.assistant.reasoningLevel,
         )) {
@@ -1267,6 +1298,7 @@ class ChatRunner extends ChangeNotifier {
     _isDisposed = true;
     _cancel('disposed');
     streamingMessages.dispose();
+    liveContextUsage.dispose();
     super.dispose();
   }
 }

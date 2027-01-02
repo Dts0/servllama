@@ -10,6 +10,8 @@ import 'package:servllama/core/providers/engine_runtime_provider.dart';
 import 'package:servllama/core/services/server_custom_args_parser.dart';
 import 'package:servllama/core/services/server_environment_parser.dart';
 import 'package:servllama/features/server/widgets/llama_cpp_backend_settings.dart';
+import 'package:servllama/features/server/widgets/speculative_settings_section.dart';
+import 'package:servllama/core/services/speculative_launch_validator.dart';
 import 'package:servllama/features/server/widgets/mnn_backend_settings.dart';
 import 'package:servllama/shared/l10n/runtime_labels.dart';
 import 'package:servllama/shared/widgets/app_message.dart';
@@ -530,6 +532,14 @@ class _ServerConfigViewState extends State<_ServerConfigView> {
                               ),
                             ),
                           ],
+                          if (mobiInfer ||
+                              activeEngine == InferenceEngine.llamaCpp) ...[
+                            const SizedBox(height: 18),
+                            SpeculativeSettingsSection(
+                              provider: provider,
+                              mobiInfer: mobiInfer,
+                            ),
+                          ],
                           if (!mobiInfer) ...[
                             const SizedBox(height: 18),
                             SettingsSection(
@@ -842,6 +852,14 @@ class _ServerConfigViewState extends State<_ServerConfigView> {
         AppMessage.show(
           context,
           RuntimeLabels.serverCustomArgsError(context.l10n, error),
+          tone: AppMessageTone.error,
+        );
+      }
+    } on SpeculativeSettingsException catch (error) {
+      if (mounted) {
+        AppMessage.show(
+          context,
+          RuntimeLabels.speculativeConfigError(context.l10n, error.reason.name),
           tone: AppMessageTone.error,
         );
       }
