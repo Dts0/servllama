@@ -58,6 +58,13 @@ internal class MobiInferChannel(private val app: Context, messenger: BinaryMesse
         val port = call.argument<Int>("port") ?: 0
         val model = call.argument<String>("modelDir")
         val key = call.argument<String>("apiKey").orEmpty()
+        val contextSize = call.argument<Int>("contextSize") ?: 4096
+        val memoryBudgetMb = call.argument<Int>("memoryBudgetMb") ?: 10200
+        val kvPrecision = call.argument<String>("kvPrecision") ?: "auto"
+        if (!MobiInferOptions.valid(contextSize, memoryBudgetMb, kvPrecision)) {
+            result.error("invalid_args", "Invalid MobiInfer context, memory budget or KV precision", null)
+            return
+        }
         if (host != "127.0.0.1" || port !in 1024..65535 || model.isNullOrBlank() ||
             key.any { it.isISOControl() }) {
             result.error("invalid_args", "MobiInfer requires a model directory and a loopback port", null)
@@ -69,9 +76,10 @@ internal class MobiInferChannel(private val app: Context, messenger: BinaryMesse
             putString("modelDir", model)
             putString("apiKey", key)
             putInt("port", port)
-            putInt("contextSize", (call.argument<Int>("contextSize") ?: 4096).coerceIn(512, 8192))
+            putInt("contextSize", contextSize)
+            putString("kvPrecision", kvPrecision)
             putInt("cpuThreads", (call.argument<Int>("cpuThreads") ?: 8).coerceIn(1, 16))
-            putInt("memoryBudgetMb", (call.argument<Int>("memoryBudgetMb") ?: 10200).coerceIn(3800, 10200))
+            putInt("memoryBudgetMb", memoryBudgetMb)
         }
         val session = Session(request, result)
         active = session
@@ -97,6 +105,9 @@ internal class MobiInferChannel(private val app: Context, messenger: BinaryMesse
                     startReply?.success(mapOf(
                         "modelId" to data.getString("modelId"),
                         "port" to data.getInt("port"),
+                        "contextSize" to data.getInt("contextSize"),
+                        "startupBudgetMb" to data.getInt("startupBudgetMb"),
+                        "kvPaged" to data.getBoolean("kvPaged"),
                     ))
                     startReply = null
                 } else {

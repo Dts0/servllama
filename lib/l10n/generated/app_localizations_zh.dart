@@ -472,7 +472,43 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mobiInferContext =>
-      '建议从 4096 个 token 开始。MobiInfer 最多使用 8192 个 token。调整此设置也会更改 llama.cpp 的上下文长度。';
+      '与 llama.cpp 共用，范围 512 至 262144 个 token。建议从 4096 开始，过长可能导致内存不足。更改后需重新启动服务。';
+
+  @override
+  String get mobiInferStreaming =>
+      '超过 128K 将尝试实验性 Flash KV 流式卸载，需要至少 11 GB 系统可见总内存和额外存储空间，速度可能下降。';
+
+  @override
+  String get mobiInferKvPrecision => '主模型 KV 缓存精度';
+
+  @override
+  String get mobiInferKvDescription =>
+      'K 和 V 共用一个档位，不影响 llama.cpp。自动模式在 8192 个 token 以下使用 F16，从 8192 起使用 Q8_0。F16 仅支持至 32768。';
+
+  @override
+  String get mobiInferTurboQuant => 'TQ4_0（实验性，可能影响精度）';
+
+  @override
+  String get mobiInferKvConflict =>
+      'MobiInfer 的 F16 仅支持至 32768 个 token。请降低上下文长度，或将 KV 缓存改为自动、Q8_0 或 TQ4_0。';
+
+  @override
+  String get mobiInferContextLimit => 'MobiInfer 未能按设定长度分配上下文。请降低上下文长度后重试。';
+
+  @override
+  String get mobiInferKvSetupFailed =>
+      '无法应用 MobiInfer 的 KV 缓存设置，启动已取消。请检查可用存储空间并重试。';
+
+  @override
+  String get mobiInferMemoryBudget => 'MobiInfer 内存预算（MB）';
+
+  @override
+  String get mobiInferMemoryDescription =>
+      '用于规划专家缓存，不是进程内存硬上限。默认 10200 MB。内存紧张时可下调，速度可能下降。';
+
+  @override
+  String get mobiInferThreads =>
+      '与 llama.cpp 共用。此处只设置 OpenMP 线程数，MobiInfer 的推理线程由后端管理。';
 
   @override
   String get serverConfigSectionNetwork => '网络与访问';

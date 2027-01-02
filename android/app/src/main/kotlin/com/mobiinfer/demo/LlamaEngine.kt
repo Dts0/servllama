@@ -12,6 +12,7 @@ class LlamaEngine {
     external fun setElasticResizeEnabledNative(enabled: Boolean)
     external fun load(modelPath: String, expertsPath: String, memoryBudgetMb: Int, contextSize: Int): Int
     external fun prepare(): Int
+    external fun nativeMoeStats(): String
     external fun startLocalApiWithHostNative(host: String, port: Int, key: String): Int
     external fun localApiBindHostNative(): String
     external fun stopLocalApiNative()

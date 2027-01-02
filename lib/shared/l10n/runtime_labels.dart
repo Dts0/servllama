@@ -57,6 +57,12 @@ class RuntimeLabels {
         return l10n.runtimeErrorServerStartFailed;
       case EngineRuntimeErrorKind.invalidServerArguments:
         return l10n.runtimeErrorInvalidServerArguments;
+      case EngineRuntimeErrorKind.mobiInferKvConflict:
+        return l10n.mobiInferKvConflict;
+      case EngineRuntimeErrorKind.mobiInferContextLimit:
+        return l10n.mobiInferContextLimit;
+      case EngineRuntimeErrorKind.mobiInferKvSetupFailed:
+        return l10n.mobiInferKvSetupFailed;
       case EngineRuntimeErrorKind.invalidServerEnvironment:
         return l10n.runtimeErrorInvalidServerEnvironment;
       case EngineRuntimeErrorKind.serverStopFailed:

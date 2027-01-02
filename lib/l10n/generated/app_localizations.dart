@@ -989,8 +989,68 @@ abstract class AppLocalizations {
   /// No description provided for @mobiInferContext.
   ///
   /// In en, this message translates to:
-  /// **'Start with 4096 tokens. MobiInfer uses up to 8192 tokens even if the shared context setting is higher. Changing this setting also updates llama.cpp.'**
+  /// **'Shared with llama.cpp: 512 to 262144 tokens. Start at 4096. Long contexts may exhaust memory. Restart the server to apply changes.'**
   String get mobiInferContext;
+
+  /// No description provided for @mobiInferStreaming.
+  ///
+  /// In en, this message translates to:
+  /// **'Above 128K, experimental Flash KV streaming requires at least 11 GB of system-visible RAM and extra storage. Inference may slow down.'**
+  String get mobiInferStreaming;
+
+  /// No description provided for @mobiInferKvPrecision.
+  ///
+  /// In en, this message translates to:
+  /// **'Target KV cache precision'**
+  String get mobiInferKvPrecision;
+
+  /// No description provided for @mobiInferKvDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'One setting for K and V, independent of llama.cpp. Auto uses F16 below 8192 tokens and Q8_0 from 8192. F16 supports up to 32768.'**
+  String get mobiInferKvDescription;
+
+  /// No description provided for @mobiInferTurboQuant.
+  ///
+  /// In en, this message translates to:
+  /// **'TQ4_0 (experimental, may reduce accuracy)'**
+  String get mobiInferTurboQuant;
+
+  /// No description provided for @mobiInferKvConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'MobiInfer F16 supports up to 32768 tokens. Reduce the context or select Auto, Q8_0 or TQ4_0.'**
+  String get mobiInferKvConflict;
+
+  /// No description provided for @mobiInferContextLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'MobiInfer could not allocate the requested context. Reduce the context length and try again.'**
+  String get mobiInferContextLimit;
+
+  /// No description provided for @mobiInferKvSetupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not apply the MobiInfer KV preference. Startup was cancelled. Check free storage and try again.'**
+  String get mobiInferKvSetupFailed;
+
+  /// No description provided for @mobiInferMemoryBudget.
+  ///
+  /// In en, this message translates to:
+  /// **'MobiInfer memory budget (MB)'**
+  String get mobiInferMemoryBudget;
+
+  /// No description provided for @mobiInferMemoryDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Used to plan expert caching, not a hard process limit. Default: 10200 MB. Lowering it can ease memory pressure but may reduce speed.'**
+  String get mobiInferMemoryDescription;
+
+  /// No description provided for @mobiInferThreads.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared with llama.cpp. Only sets OpenMP threads here. MobiInfer manages inference threads separately.'**
+  String get mobiInferThreads;
 
   /// No description provided for @serverConfigSectionNetwork.
   ///

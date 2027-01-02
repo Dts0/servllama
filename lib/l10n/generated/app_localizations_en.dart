@@ -484,7 +484,44 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mobiInferContext =>
-      'Start with 4096 tokens. MobiInfer uses up to 8192 tokens even if the shared context setting is higher. Changing this setting also updates llama.cpp.';
+      'Shared with llama.cpp: 512 to 262144 tokens. Start at 4096. Long contexts may exhaust memory. Restart the server to apply changes.';
+
+  @override
+  String get mobiInferStreaming =>
+      'Above 128K, experimental Flash KV streaming requires at least 11 GB of system-visible RAM and extra storage. Inference may slow down.';
+
+  @override
+  String get mobiInferKvPrecision => 'Target KV cache precision';
+
+  @override
+  String get mobiInferKvDescription =>
+      'One setting for K and V, independent of llama.cpp. Auto uses F16 below 8192 tokens and Q8_0 from 8192. F16 supports up to 32768.';
+
+  @override
+  String get mobiInferTurboQuant => 'TQ4_0 (experimental, may reduce accuracy)';
+
+  @override
+  String get mobiInferKvConflict =>
+      'MobiInfer F16 supports up to 32768 tokens. Reduce the context or select Auto, Q8_0 or TQ4_0.';
+
+  @override
+  String get mobiInferContextLimit =>
+      'MobiInfer could not allocate the requested context. Reduce the context length and try again.';
+
+  @override
+  String get mobiInferKvSetupFailed =>
+      'Could not apply the MobiInfer KV preference. Startup was cancelled. Check free storage and try again.';
+
+  @override
+  String get mobiInferMemoryBudget => 'MobiInfer memory budget (MB)';
+
+  @override
+  String get mobiInferMemoryDescription =>
+      'Used to plan expert caching, not a hard process limit. Default: 10200 MB. Lowering it can ease memory pressure but may reduce speed.';
+
+  @override
+  String get mobiInferThreads =>
+      'Shared with llama.cpp. Only sets OpenMP threads here. MobiInfer manages inference threads separately.';
 
   @override
   String get serverConfigSectionNetwork => 'Network & access';

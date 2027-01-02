@@ -22,11 +22,17 @@ void main() {
   late bool serving;
   late bool installed;
 
-  Future<EngineStartResult> start() => adapter.start(
+  Future<EngineStartResult> start({
+    int context = 64000,
+    MobiInferKvPrecision precision = MobiInferKvPrecision.auto,
+    int budget = 10200,
+  }) => adapter.start(
     modelId: MobiInferModelStore.modelId,
-    settings: const ServerLaunchSettings(
+    settings: ServerLaunchSettings(
       listenMode: ServerListenMode.allInterfaces,
-      contextSize: 64000,
+      contextSize: context,
+      mobiInferKvPrecision: precision,
+      mobiInferMemoryBudgetMb: budget,
       cpuThreads: 8,
       port: 18080,
       apiKey: 'private-key',
@@ -37,7 +43,13 @@ void main() {
   setUp(() {
     calls = [];
     supported = serving = installed = true;
-    launch = () async => {'port': 18080, 'modelId': 'server-alias'};
+    launch = () async => {
+      'port': 18080,
+      'modelId': 'server-alias',
+      'contextSize': calls.last.arguments['contextSize'],
+      'startupBudgetMb': calls.last.arguments['memoryBudgetMb'],
+      'kvPaged': true,
+    };
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       switch (call.method) {
@@ -65,7 +77,7 @@ void main() {
   });
 
   test(
-    'clamps context, keeps loopback and uses the advertised model alias',
+    'preserves a 64000 context, loopback and the advertised model alias',
     () async {
       final result = await start();
       expect(result.host, '127.0.0.1');
@@ -75,7 +87,9 @@ void main() {
         'modelDir': '/test/hq2',
         'host': '127.0.0.1',
         'port': 18080,
-        'contextSize': 8192,
+        'contextSize': 64000,
+        'kvPrecision': 'auto',
+        'memoryBudgetMb': 10200,
         'cpuThreads': 8,
         'apiKey': 'private-key',
       });
@@ -83,6 +97,105 @@ void main() {
       await adapter.stop(onPhase: (_) {});
       expect(calls.last.method, 'stop');
       expect(adapter.hasResources, isFalse);
+    },
+  );
+
+  test(
+    'passes valid settings unchanged at the F16 and 256K boundaries',
+    () async {
+      for (final (tokens, precision) in [
+        (512, MobiInferKvPrecision.auto),
+        (32768, MobiInferKvPrecision.f16),
+        (131072, MobiInferKvPrecision.q8_0),
+        (262144, MobiInferKvPrecision.tq4_0),
+      ]) {
+        await start(context: tokens, precision: precision, budget: 7600);
+        final args = calls.last.arguments as Map;
+        expect(args['contextSize'], tokens);
+        expect(args['kvPrecision'], precision.name);
+        expect(args['memoryBudgetMb'], 7600);
+        await adapter.stop(onPhase: (_) {});
+      }
+    },
+  );
+
+  test(
+    'does not launch with F16 above 32K or an out-of-range context',
+    () async {
+      await expectLater(
+        start(context: 32769, precision: MobiInferKvPrecision.f16),
+        throwsA(
+          isA<EngineAdapterException>().having(
+            (e) => e.kind,
+            'kind',
+            EngineRuntimeErrorKind.mobiInferKvConflict,
+          ),
+        ),
+      );
+      for (final tokens in [511, 262145]) {
+        await expectLater(
+          start(context: tokens),
+          throwsA(
+            isA<EngineAdapterException>().having(
+              (e) => e.kind,
+              'kind',
+              EngineRuntimeErrorKind.mobiInferContextLimit,
+            ),
+          ),
+        );
+      }
+      expect(calls.map((c) => c.method), everyElement('supported'));
+      expect(adapter.hasResources, isFalse);
+    },
+  );
+
+  test(
+    'rejects a clamped or missing native context and stops the helper',
+    () async {
+      for (final actual in [131072, null]) {
+        launch = () async => {
+          'port': 18080,
+          'modelId': 'server-alias',
+          'contextSize': actual,
+          'startupBudgetMb': 10200,
+          'kvPaged': true,
+        };
+        await expectLater(
+          start(context: 262144),
+          throwsA(
+            isA<EngineAdapterException>().having(
+              (e) => e.kind,
+              'kind',
+              EngineRuntimeErrorKind.mobiInferContextLimit,
+            ),
+          ),
+        );
+        expect(calls.last.method, 'stop');
+        expect(adapter.isRunning || adapter.hasResources, isFalse);
+      }
+    },
+  );
+
+  test(
+    'surfaces KV setup and memory gate errors without native details',
+    () async {
+      for (final entry in {
+        'kv_setup_failed': EngineRuntimeErrorKind.mobiInferKvSetupFailed,
+        'context_limit': EngineRuntimeErrorKind.mobiInferContextLimit,
+      }.entries) {
+        launch = () async =>
+            throw PlatformException(code: entry.key, message: 'private/path');
+        await expectLater(
+          start(),
+          throwsA(
+            isA<EngineAdapterException>()
+                .having((e) => e.kind, 'kind', entry.value)
+                .having((e) => e.detail, 'detail', entry.key),
+          ),
+        );
+        expect(calls.last.method, 'stop');
+        expect(adapter.hasResources, isFalse);
+      }
     },
   );
 

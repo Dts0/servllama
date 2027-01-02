@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,8 @@ import 'package:servllama/core/models/inference_engine.dart';
 import 'package:servllama/core/models/model_descriptor.dart';
 import 'package:servllama/core/models/llama_cpp_backend.dart';
 import 'package:servllama/core/models/server_launch_settings.dart';
+import 'package:servllama/core/services/engines/mobiinfer_engine_adapter.dart';
+import 'package:servllama/core/services/mobiinfer_model_store.dart';
 import 'package:servllama/core/services/llama_cpp_device_probe_service.dart';
 import 'package:servllama/core/services/native_library_dir_service.dart';
 import 'package:servllama/core/providers/server_config_provider.dart';
@@ -102,30 +105,54 @@ void main() {
     });
 
     testWidgets(
-      'MobiInfer is loopback only and limits the shared context to 8192',
+      'MobiInfer shares the 256K slider but not KV precision or memory budget',
       (tester) async {
-        final config = ServerConfigProvider(
-          kvStorage: KvStorage(),
-          settingsLoader: _FixedServerLaunchSettingsLoader(
-            const ServerLaunchSettings(
-              contextSize: 64000,
-              listenMode: ServerListenMode.allInterfaces,
-            ),
+        final loader = ServerLaunchSettingsLoader(kvStorage: KvStorage());
+        await loader.save(
+          const ServerLaunchSettings(
+            contextSize: 64000,
+            listenMode: ServerListenMode.allInterfaces,
+            cacheTypeK: KvCacheType.q4_0,
+            cacheTypeV: KvCacheType.q5_1,
           ),
         );
+        final config = ServerConfigProvider(settingsLoader: loader);
+        // Exercise both app entry points with the real saved settings and
+        // adapter. Mock only the installed files and Android channel.
+        const channel = MethodChannel('servllama/mobiinfer');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final launches = <Map>[];
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'supported' || call.method == 'isRunning') {
+            return true;
+          }
+          if (call.method == 'stop') return null;
+          expect(call.method, 'start');
+          final args = call.arguments as Map;
+          launches.add(args);
+          return {
+            'port': args['port'],
+            'modelId': 'hq2',
+            'contextSize': args['contextSize'],
+            'startupBudgetMb': args['memoryBudgetMb'],
+            'kvPaged': true,
+          };
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
         final runtime = EngineRuntimeProvider(
           kvStorage: KvStorage(),
+          settingsLoader: loader,
+          localIpResolver: () async => null,
           llamaCppAdapter: StubEngineAdapter(engine: InferenceEngine.llamaCpp),
           mnnAdapter: StubEngineAdapter(),
-          mobiInferAdapter: StubEngineAdapter(
-            engine: InferenceEngine.mobiInfer,
+          mobiInferAdapter: MobiInferEngineAdapter(
+            settingsLoader: loader,
+            installedDirectory: () async => Directory('/test/hq2'),
           ),
         );
         addTearDown(config.dispose);
         addTearDown(runtime.dispose);
-        await tester.runAsync(
-          () => runtime.switchEngine(InferenceEngine.mobiInfer),
-        );
+        await runtime.switchEngine(InferenceEngine.mobiInfer);
         tester.view.physicalSize = const Size(800, 1600);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -163,9 +190,79 @@ void main() {
             matching: find.byType(Slider),
           ),
         );
-        expect(slider.max, 8192);
-        expect(slider.value, 8192);
+        expect(slider.min, ServerLaunchSettings.minContextSize);
+        expect(slider.max, ServerLaunchSettings.maxContextSize);
+        expect(slider.divisions, 511);
+        expect(slider.value, 64000);
         expect(config.contextSize, 64000);
+        expect(
+          find.byKey(const Key('server_config_cache_type_k')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('server_config_cache_type_v')),
+          findsNothing,
+        );
+        Future<void> enter(String key, String value) async {
+          final field = find.descendant(
+            of: find.byKey(Key(key)),
+            matching: find.byType(TextField),
+          );
+          await tester.ensureVisible(field);
+          await tester.enterText(field, value);
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+          await tester.pumpAndSettle();
+        }
+
+        await enter('mobiinfer_context_size', '32768');
+        await _selectServerDropdown<MobiInferKvPrecision>(
+          tester,
+          'mobiinfer_kv_precision',
+          'F16',
+        );
+        expect(
+          (await loader.load()).mobiInferKvPrecision,
+          MobiInferKvPrecision.f16,
+        );
+        await enter('mobiinfer_context_size', '262144');
+        expect(find.byKey(const Key('mobiinfer_kv_conflict')), findsOneWidget);
+        expect(
+          find.byKey(const Key('mobiinfer_streaming_warning')),
+          findsOneWidget,
+        );
+        await _selectServerDropdown<MobiInferKvPrecision>(
+          tester,
+          'mobiinfer_kv_precision',
+          'TQ4_0（实验性，可能影响精度）',
+        );
+        expect(find.byKey(const Key('mobiinfer_kv_conflict')), findsNothing);
+        await enter('mobiinfer_memory_budget', '7400');
+        final saved = await loader.load();
+        expect(saved.contextSize, 262144);
+        expect(saved.mobiInferKvPrecision, MobiInferKvPrecision.tq4_0);
+        expect(saved.mobiInferMemoryBudgetMb, 7400);
+        expect(saved.cacheTypeK, KvCacheType.q4_0);
+        expect(saved.cacheTypeV, KvCacheType.q5_1);
+        await runtime.activateModel(MobiInferModelStore.modelId);
+        expect(runtime.isRunning, isTrue);
+        expect(launches.single['contextSize'], 262144);
+        expect(launches.single['kvPrecision'], 'tq4_0');
+        expect(launches.single['memoryBudgetMb'], 7400);
+        expect(launches.single['host'], '127.0.0.1');
+        await runtime.stop();
+        await config.resetToDefaults();
+        await tester.pumpAndSettle();
+        expect(
+          (await loader.load()).mobiInferKvPrecision,
+          MobiInferKvPrecision.auto,
+        );
+        expect(config.mobiInferMemoryBudgetMb, 10200);
+        await runtime.toggle();
+        expect(runtime.isRunning, isTrue);
+        expect(launches.last['kvPrecision'], 'auto');
+        expect(launches.last['memoryBudgetMb'], 10200);
+        expect(launches.last['contextSize'], 4096);
+        await runtime.stop();
       },
     );
 

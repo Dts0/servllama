@@ -82,6 +82,9 @@ class ServerConfigProvider extends ChangeNotifier {
   FlashAttentionMode get flashAttentionMode => _settings.flashAttentionMode;
   KvCacheType get cacheTypeK => _settings.cacheTypeK;
   KvCacheType get cacheTypeV => _settings.cacheTypeV;
+  MobiInferKvPrecision get mobiInferKvPrecision =>
+      _settings.mobiInferKvPrecision;
+  int get mobiInferMemoryBudgetMb => _settings.mobiInferMemoryBudgetMb;
   bool get preloadWithLazyNgram => _settings.preloadWithLazyNgram;
   int get preloadBudgetMiB => _settings.preloadBudgetMiB;
   bool get hotExperts => _settings.hotExperts;
@@ -281,6 +284,17 @@ class ServerConfigProvider extends ChangeNotifier {
   Future<void> updateCacheTypeV(KvCacheType value) {
     return _apply(_settings.copyWith(cacheTypeV: value));
   }
+
+  Future<void> updateMobiInferKvPrecision(MobiInferKvPrecision value) =>
+      _apply(_settings.copyWith(mobiInferKvPrecision: value));
+
+  Future<void> updateMobiInferMemoryBudgetMb(int value) => _apply(
+    _settings.copyWith(
+      mobiInferMemoryBudgetMb: ServerLaunchSettings.normalizeMobiInferBudget(
+        value,
+      ),
+    ),
+  );
 
   Future<void> updatePreloadWithLazyNgram(bool value) {
     return _apply(_settings.copyWith(preloadWithLazyNgram: value));
@@ -584,6 +598,8 @@ class ServerConfigProvider extends ChangeNotifier {
         a.flashAttentionMode == b.flashAttentionMode &&
         a.cacheTypeK == b.cacheTypeK &&
         a.cacheTypeV == b.cacheTypeV &&
+        a.mobiInferKvPrecision == b.mobiInferKvPrecision &&
+        a.mobiInferMemoryBudgetMb == b.mobiInferMemoryBudgetMb &&
         a.preloadWithLazyNgram == b.preloadWithLazyNgram &&
         a.preloadBudgetMiB == b.preloadBudgetMiB &&
         a.hotExperts == b.hotExperts &&

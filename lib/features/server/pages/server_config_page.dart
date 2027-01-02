@@ -215,30 +215,85 @@ class _ServerConfigViewState extends State<_ServerConfigView> {
                                   key: const Key('mobiinfer_context_size'),
                                   label: l10n.serverConfigContextSize,
                                   description: l10n.mobiInferContext,
-                                  value: provider.contextSize.clamp(
-                                    ServerLaunchSettings.minContextSize,
-                                    8192,
-                                  ),
+                                  value: provider.contextSize,
                                   min: ServerLaunchSettings.minContextSize,
-                                  max: 8192,
-                                  divisions:
-                                      (8192 -
-                                          ServerLaunchSettings
-                                              .minContextSize) ~/
-                                      _contextSizeStep,
+                                  max: ServerLaunchSettings.maxContextSize,
+                                  divisions: _contextSizeDivisions,
                                   onChanged: (value) =>
                                       provider.updateContextSize(
                                         _roundToStep(value, _contextSizeStep),
                                       ),
                                 ),
+                                if (provider.contextSize > 131072)
+                                  NoticeBanner(
+                                    key: const Key(
+                                      'mobiinfer_streaming_warning',
+                                    ),
+                                    tone: StatusTone.warning,
+                                    icon: Icons.storage_rounded,
+                                    message: l10n.mobiInferStreaming,
+                                  ),
+                                _ServerDropdownSetting<MobiInferKvPrecision>(
+                                  key: const Key('mobiinfer_kv_precision'),
+                                  label: l10n.mobiInferKvPrecision,
+                                  description: l10n.mobiInferKvDescription,
+                                  value: provider.mobiInferKvPrecision,
+                                  items: [
+                                    for (final precision
+                                        in MobiInferKvPrecision.values)
+                                      DropdownMenuItem(
+                                        value: precision,
+                                        enabled: precision.supportsContext(
+                                          provider.contextSize,
+                                        ),
+                                        child: Text(switch (precision) {
+                                          MobiInferKvPrecision.auto =>
+                                            l10n.commonAuto,
+                                          MobiInferKvPrecision.tq4_0 =>
+                                            l10n.mobiInferTurboQuant,
+                                          _ => precision.name.toUpperCase(),
+                                        }),
+                                      ),
+                                  ],
+                                  onChanged:
+                                      provider.updateMobiInferKvPrecision,
+                                ),
+                                if (!provider.mobiInferKvPrecision
+                                    .supportsContext(provider.contextSize))
+                                  NoticeBanner(
+                                    key: const Key('mobiinfer_kv_conflict'),
+                                    tone: StatusTone.warning,
+                                    icon: Icons.warning_amber_rounded,
+                                    message: l10n.mobiInferKvConflict,
+                                  ),
+                                SliderNumberSetting(
+                                  key: const Key('mobiinfer_memory_budget'),
+                                  label: l10n.mobiInferMemoryBudget,
+                                  description: l10n.mobiInferMemoryDescription,
+                                  value: provider.mobiInferMemoryBudgetMb,
+                                  min: ServerLaunchSettings
+                                      .minMobiInferMemoryBudgetMb,
+                                  max: ServerLaunchSettings
+                                      .maxMobiInferMemoryBudgetMb,
+                                  divisions:
+                                      (ServerLaunchSettings
+                                              .maxMobiInferMemoryBudgetMb -
+                                          ServerLaunchSettings
+                                              .minMobiInferMemoryBudgetMb) ~/
+                                      ServerLaunchSettings
+                                          .mobiInferMemoryStepMb,
+                                  onChanged:
+                                      provider.updateMobiInferMemoryBudgetMb,
+                                ),
                                 SliderNumberSetting(
                                   label: l10n.serverConfigCpuThreads,
-                                  description:
-                                      l10n.serverConfigCpuThreadsDescription,
+                                  description: l10n.mobiInferThreads,
                                   value: provider.cpuThreads,
-                                  min: 1,
-                                  max: 8,
-                                  divisions: 7,
+                                  min: ServerLaunchSettings.minCpuThreads,
+                                  max: ServerLaunchSettings.maxCpuThreads,
+                                  divisions:
+                                      ServerLaunchSettings.maxCpuThreads -
+                                      ServerLaunchSettings.minCpuThreads,
                                   onChanged: provider.updateCpuThreads,
                                 ),
                               ],

@@ -96,12 +96,26 @@ class MobiInferEngineAdapter implements InferenceEngineAdapter {
       }
       settings ??= await _settings.load();
       check();
-      final context = settings.contextSize.clamp(512, 8192);
+      final context = settings.contextSize;
+      final precision = settings.mobiInferKvPrecision;
+      final budget = settings.mobiInferMemoryBudgetMb;
+      if (context < ServerLaunchSettings.minContextSize ||
+          context > ServerLaunchSettings.maxContextSize) {
+        throw const EngineAdapterException(
+          EngineRuntimeErrorKind.mobiInferContextLimit,
+        );
+      }
+      if (!precision.supportsContext(context)) {
+        throw const EngineAdapterException(
+          EngineRuntimeErrorKind.mobiInferKvConflict,
+        );
+      }
       onPhase(RuntimePhase.loadingModel);
       check();
       _owned = true;
       AppLogger.instance.info(
-        'MobiInfer HQ2 Hexagon v81 loading, ctx=$context',
+        'MobiInfer HQ2 Hexagon v81 loading, ctx=$context, '
+        'requestedKV=${precision.name}, requestedBudgetMB=$budget',
         channel: LogChannel.engine,
         inMemory: true,
       );
@@ -110,6 +124,8 @@ class MobiInferEngineAdapter implements InferenceEngineAdapter {
         'host': _host,
         'port': settings.port,
         'contextSize': context,
+        'kvPrecision': precision.name,
+        'memoryBudgetMb': budget,
         'cpuThreads': settings.cpuThreads,
         'apiKey': settings.apiKey,
       });
@@ -122,11 +138,30 @@ class MobiInferEngineAdapter implements InferenceEngineAdapter {
           EngineRuntimeErrorKind.serverStartFailed,
         );
       }
+      final actualContext = ready?['contextSize'];
+      final actualBudget = ready?['startupBudgetMb'];
+      final paged = ready?['kvPaged'];
+      // The pinned llama_context rounds legacy unaligned sizes up to 256.
+      // Never claim readiness for a smaller, silently clamped context.
+      if (actualContext is! int ||
+          (actualContext != context &&
+              actualContext != (context + 255) ~/ 256 * 256)) {
+        throw const EngineAdapterException(
+          EngineRuntimeErrorKind.mobiInferContextLimit,
+        );
+      }
+      if (actualBudget is! int || actualBudget <= 0 || paged is! bool) {
+        throw const EngineAdapterException(
+          EngineRuntimeErrorKind.serverStartFailed,
+        );
+      }
       _running = true;
       _changes.add(true);
       _watchdog = Timer.periodic(const Duration(seconds: 3), (_) => _poll(run));
       AppLogger.instance.info(
-        'MobiInfer v0.5.15 HQ2 ready, backend=NPU_HEXAGON, ctx=$context',
+        'MobiInfer v0.5.15 HQ2 ready, backend=NPU_HEXAGON, '
+        'ctx=$actualContext, requestedKV=${precision.name}, '
+        'kvPaged=$paged, startupBudgetMB=$actualBudget',
         channel: LogChannel.engine,
         inMemory: true,
       );
@@ -146,6 +181,8 @@ class MobiInferEngineAdapter implements InferenceEngineAdapter {
           'npu_unavailable' ||
           'native_link_error' => EngineRuntimeErrorKind.backendUnavailable,
           'port_in_use' => EngineRuntimeErrorKind.portInUse,
+          'context_limit' => EngineRuntimeErrorKind.mobiInferContextLimit,
+          'kv_setup_failed' => EngineRuntimeErrorKind.mobiInferKvSetupFailed,
           'invalid_args' || 'busy' => EngineRuntimeErrorKind.serverStartFailed,
           _ => EngineRuntimeErrorKind.modelLoadFailed,
         };

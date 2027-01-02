@@ -14,6 +14,9 @@ class ServerPrefsKeys {
   static const String flashAttentionMode = 'server.flash_attention_mode';
   static const String cacheTypeK = 'server.cache_type_k';
   static const String cacheTypeV = 'server.cache_type_v';
+  static const String mobiInferKvPrecision = 'server.mobiinfer.kv_precision';
+  static const String mobiInferMemoryBudgetMb =
+      'server.mobiinfer.memory_budget_mb';
   static const String preloadWithLazyNgram =
       'server.llama_cpp_preload_with_lazy_ngram';
   static const String preloadBudgetMiB = 'server.llama_cpp_preload_budget_mib';

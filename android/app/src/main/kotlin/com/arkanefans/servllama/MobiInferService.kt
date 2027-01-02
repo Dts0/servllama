@@ -12,6 +12,7 @@ import android.os.Messenger
 import android.os.Process
 import android.os.RemoteException
 import android.system.Os
+import android.system.OsConstants
 import com.mobiinfer.demo.LlamaEngine
 import com.mobiinfer.demo.nativeSetFilesDir
 import java.io.File
@@ -73,6 +74,15 @@ class MobiInferService : Service() {
             val model = File(root, "models/qwen4-les-hexagon.gguf")
             val experts = File(root, "experts-htp-tiled")
             check(model.isFile && model.canRead() && File(experts, "manifest.json").isFile)
+            val contextSize = options.getInt("contextSize")
+            val memoryBudgetMb = options.getInt("memoryBudgetMb")
+            val kvPrecision = requireNotNull(options.getString("kvPrecision"))
+            check(MobiInferOptions.valid(contextSize, memoryBudgetMb, kvPrecision))
+            stage = "Check the requested context against device RAM"
+            val ramBytes = Os.sysconf(OsConstants._SC_PHYS_PAGES) * Os.sysconf(OsConstants._SC_PAGESIZE)
+            if (!MobiInferOptions.fitsDevice(contextSize, ramBytes)) {
+                throw ContextLimit()
+            }
             val port = options.getInt("port")
             val key = options.getString("apiKey").orEmpty()
             // Avoid a multi-gigabyte load if the requested port is already in
@@ -106,18 +116,26 @@ class MobiInferService : Service() {
             engine = runtime
             if (runtime.nativeGetActiveBackend() != "NPU_HEXAGON") throw NpuUnavailable()
             runtime.setElasticResizeEnabledNative(true)
-            stage = "Load the HQ2 model and tiled experts"
-            val loaded = runtime.load(
-                model.absolutePath, experts.absolutePath,
-                options.getInt("memoryBudgetMb"), options.getInt("contextSize"),
-            )
+            val loaded = MobiInferOptions.loadWithPreference(cacheDir, kvPrecision) {
+                stage = "Load the HQ2 model and tiled experts"
+                runtime.load(model.absolutePath, experts.absolutePath, memoryBudgetMb, contextSize)
+            }
             if (loaded != 0) {
-                stage += " (code $loaded)"
+                stage = "Load the HQ2 model and tiled experts (code $loaded)"
                 error(stage)
             }
             stage = "Prepare the NPU inference context"
             check(runtime.prepare() == 0)
             if (runtime.nativeGetActiveBackend() != "NPU_HEXAGON") throw NpuUnavailable()
+            stage = "Verify the loaded MobiInfer context"
+            val stats = JSONObject(runtime.nativeMoeStats())
+            check(stats.getBoolean("ready"))
+            val actualContext = stats.getInt("context_size")
+            if (actualContext != contextSize && actualContext != (contextSize + 255) / 256 * 256) {
+                throw ContextLimit()
+            }
+            val startupBudgetMb = stats.getInt("startup_budget_mb")
+            val kvPaged = stats.getBoolean("kv_paged_active")
             stage = "Bind the loopback API on port $port"
             check(runtime.startLocalApiWithHostNative(HOST, port, key) == port)
             check(runtime.localApiBindHostNative() == HOST)
@@ -127,10 +145,17 @@ class MobiInferService : Service() {
                 data = Bundle().apply {
                     putString("modelId", modelId)
                     putInt("port", port)
+                    putInt("contextSize", actualContext)
+                    putInt("startupBudgetMb", startupBudgetMb)
+                    putBoolean("kvPaged", kvPaged)
                 }
             }
         } catch (_: BindException) {
             failure(stage, "port_in_use")
+        } catch (_: ContextLimit) {
+            failure(stage, "context_limit")
+        } catch (_: MobiInferOptions.KvSetupFailed) {
+            failure("Apply the target KV preference", "kv_setup_failed")
         } catch (_: NpuUnavailable) {
             failure(stage, "npu_unavailable")
         } catch (_: Exception) {
@@ -162,6 +187,7 @@ class MobiInferService : Service() {
         }
     }
 
+    private class ContextLimit : Exception()
     private class NpuUnavailable : Exception()
 
     private fun failure(stage: String, code: String): Message = Message.obtain(null, FAILED).apply {

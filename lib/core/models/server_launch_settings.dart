@@ -13,6 +13,18 @@ enum EmbeddingPooling { auto, last, mean, cls }
 
 enum KvCacheType { f32, f16, bf16, q8_0, q4_0, q4_1, iq4Nl, q5_0, q5_1 }
 
+/// MobiInfer v0.5.15's app preference controls the target K and V together.
+/// Its experimental TurboQuant format is not llama.cpp's q4_0.
+enum MobiInferKvPrecision {
+  auto,
+  f16,
+  q8_0,
+  tq4_0;
+
+  // The MoE runtime overrides F16 above 32K. Reject rather than downgrade.
+  bool supportsContext(int tokens) => this != f16 || tokens <= 32768;
+}
+
 enum ServerLogLevel { error, warning, info, debug }
 
 class ServerLaunchSettings {
@@ -30,6 +42,8 @@ class ServerLaunchSettings {
     this.flashAttentionMode = defaultFlashAttentionMode,
     this.cacheTypeK = KvCacheType.f16,
     this.cacheTypeV = KvCacheType.f16,
+    this.mobiInferKvPrecision = MobiInferKvPrecision.auto,
+    this.mobiInferMemoryBudgetMb = defaultMobiInferMemoryBudgetMb,
     this.useMmap = true,
     this.preloadWithLazyNgram = false,
     this.preloadBudgetMiB = 0,
@@ -54,6 +68,20 @@ class ServerLaunchSettings {
   static const int defaultContextSize = 4096;
   static const int minContextSize = 512;
   static const int maxContextSize = 262144;
+
+  // Decimal MB, matching the existing Android bridge and pinned runtime.
+  static const int defaultMobiInferMemoryBudgetMb = 10200;
+  static const int minMobiInferMemoryBudgetMb = 3800;
+  static const int maxMobiInferMemoryBudgetMb = 10200;
+  static const int mobiInferMemoryStepMb = 100;
+
+  static int normalizeMobiInferBudget(int value) {
+    final bounded = value.clamp(
+      minMobiInferMemoryBudgetMb,
+      maxMobiInferMemoryBudgetMb,
+    );
+    return (bounded / mobiInferMemoryStepMb).round() * mobiInferMemoryStepMb;
+  }
 
   static const int defaultCpuThreads = 4;
   static const int minCpuThreads = 1;
@@ -127,6 +155,8 @@ class ServerLaunchSettings {
   final FlashAttentionMode flashAttentionMode;
   final KvCacheType cacheTypeK;
   final KvCacheType cacheTypeV;
+  final MobiInferKvPrecision mobiInferKvPrecision;
+  final int mobiInferMemoryBudgetMb;
   final bool useMmap;
   final bool preloadWithLazyNgram;
 
@@ -162,6 +192,8 @@ class ServerLaunchSettings {
     FlashAttentionMode? flashAttentionMode,
     KvCacheType? cacheTypeK,
     KvCacheType? cacheTypeV,
+    MobiInferKvPrecision? mobiInferKvPrecision,
+    int? mobiInferMemoryBudgetMb,
     bool? useMmap,
     bool? preloadWithLazyNgram,
     int? preloadBudgetMiB,
@@ -192,6 +224,9 @@ class ServerLaunchSettings {
       flashAttentionMode: flashAttentionMode ?? this.flashAttentionMode,
       cacheTypeK: cacheTypeK ?? this.cacheTypeK,
       cacheTypeV: cacheTypeV ?? this.cacheTypeV,
+      mobiInferKvPrecision: mobiInferKvPrecision ?? this.mobiInferKvPrecision,
+      mobiInferMemoryBudgetMb:
+          mobiInferMemoryBudgetMb ?? this.mobiInferMemoryBudgetMb,
       useMmap: useMmap ?? this.useMmap,
       preloadWithLazyNgram: preloadWithLazyNgram ?? this.preloadWithLazyNgram,
       preloadBudgetMiB: preloadBudgetMiB ?? this.preloadBudgetMiB,

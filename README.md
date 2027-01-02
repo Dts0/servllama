@@ -65,6 +65,8 @@ Cloud chat does not require starting the local server.
 
 In the signed `dev_gui` APK, stop the active engine and select **MobiInfer** on the server page. Download the dedicated Qwen4-35B-A3B HQ2 package (23.79 GB), select it, and start with a 4096-token context. This text-only engine requires Android 12 or later and listens on loopback. Existing GGUF files remain available under llama.cpp. See the [device test and licensing notes](native/mobiinfer/README.md).
 
+Under **Server config → Hexagon NPU**, context length (512 to 262144 tokens) is shared with llama.cpp. Target KV precision and memory budget are specific to MobiInfer. Start with Auto. F16 stops at 32K; above 128K the runtime attempts experimental Flash KV streaming and needs extra storage. Restart the server after changing these settings.
+
 #### Qwen4-35B-A3B and split GGUF models
 
 Choose Hugging Face in **Discover** and search for [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF). Select one quantization to download all its shards. For local import, select all shards of one quantization together and keep their original names. For an external model, keep all shards together in one directory and select any one of them. Choose the vision projector separately and omit MTP draft files.

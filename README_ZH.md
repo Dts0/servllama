@@ -65,6 +65,8 @@ ServLlama 是一款开源 Android AI 应用，把本地模型和云端供应商�
 
 在 `dev_gui` 签名测试包中，先停止当前引擎，在服务页切换至 **MobiInfer**，下载并选择 Qwen4-35B-A3B HQ2 专用模型包（23.79 GB）。建议以 4096 个 token 的上下文启动。该引擎需要 Android 12 及以上版本，仅支持本机文本推理。原有 GGUF 模型可继续在 llama.cpp 中使用。详见[真机测试与许可说明](native/mobiinfer/README.md)。
 
+在 **服务器配置 → Hexagon NPU** 中可调整与 llama.cpp 共用的上下文长度（512～262144），并单独设置 MobiInfer 主模型的 KV 缓存精度和内存预算。建议先选自动，超过 32K 时不能选 F16。超过 128K 将尝试实验性 Flash KV 流式卸载，需要额外存储空间。修改后重启服务生效。
+
 #### Qwen4-35B-A3B 与分片 GGUF
 
 在 **发现模型** 中选择 Hugging Face，搜索 [unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)，选择一个量化版本即可下载整组分片。本地导入时请一次选齐同一量化版本的所有分片，保留原文件名。使用外部模型时，把所有分片放在同一目录，选择任意一片即可。视觉投影器另选，MTP 草稿文件无需导入。

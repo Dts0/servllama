@@ -32,6 +32,9 @@ class ServerLaunchSettingsLoader {
         llamaCppBackend.name,
       );
     }
+    final mobiInferKv = await _kvStorage.getString(
+      ServerPrefsKeys.mobiInferKvPrecision,
+    );
     return ServerLaunchSettings(
       listenMode: _readListenMode(
         await _kvStorage.getString(ServerPrefsKeys.listenMode),
@@ -88,6 +91,14 @@ class ServerLaunchSettingsLoader {
       ),
       cacheTypeV: _readKvCacheType(
         await _kvStorage.getString(ServerPrefsKeys.cacheTypeV),
+      ),
+      mobiInferKvPrecision: MobiInferKvPrecision.values.firstWhere(
+        (value) => value.name == mobiInferKv,
+        orElse: () => MobiInferKvPrecision.auto,
+      ),
+      mobiInferMemoryBudgetMb: ServerLaunchSettings.normalizeMobiInferBudget(
+        await _kvStorage.getInt(ServerPrefsKeys.mobiInferMemoryBudgetMb) ??
+            ServerLaunchSettings.defaultMobiInferMemoryBudgetMb,
       ),
       preloadWithLazyNgram:
           await _kvStorage.getBool(ServerPrefsKeys.preloadWithLazyNgram) ??
@@ -169,6 +180,16 @@ class ServerLaunchSettingsLoader {
     await _kvStorage.setString(
       ServerPrefsKeys.cacheTypeV,
       settings.cacheTypeV.name,
+    );
+    await _kvStorage.setString(
+      ServerPrefsKeys.mobiInferKvPrecision,
+      settings.mobiInferKvPrecision.name,
+    );
+    await _kvStorage.setInt(
+      ServerPrefsKeys.mobiInferMemoryBudgetMb,
+      ServerLaunchSettings.normalizeMobiInferBudget(
+        settings.mobiInferMemoryBudgetMb,
+      ),
     );
     await _kvStorage.setBool(ServerPrefsKeys.hotExperts, settings.hotExperts);
     await _kvStorage.setInt(

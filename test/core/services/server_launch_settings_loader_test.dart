@@ -89,6 +89,46 @@ void main() {
     },
   );
 
+  test(
+    'MobiInfer round trips independently of llama.cpp KV and preload',
+    () async {
+      await storage.setString(ServerPrefsKeys.cacheTypeK, 'q4_0');
+      await storage.setString(ServerPrefsKeys.cacheTypeV, 'q5_1');
+      await storage.setInt(ServerPrefsKeys.preloadBudgetMiB, 5632);
+      final legacy = await loader.load();
+      expect(legacy.mobiInferKvPrecision, MobiInferKvPrecision.auto);
+      expect(legacy.mobiInferMemoryBudgetMb, 10200);
+      for (final mode in MobiInferKvPrecision.values) {
+        await loader.save(
+          legacy
+              .copyWith(
+                mobiInferKvPrecision: mode,
+                mobiInferMemoryBudgetMb: 7600,
+              )
+              .copyWith(cpuThreads: 7),
+        );
+        final restored = await loader.load();
+        expect(restored.mobiInferKvPrecision, mode);
+        expect(restored.mobiInferMemoryBudgetMb, 7600);
+        expect(restored.cacheTypeK, KvCacheType.q4_0);
+        expect(restored.cacheTypeV, KvCacheType.q5_1);
+        expect(restored.preloadBudgetMiB, 5632);
+      }
+      await storage.setString(ServerPrefsKeys.mobiInferKvPrecision, 'q4_0');
+      expect(
+        (await loader.load()).mobiInferKvPrecision,
+        MobiInferKvPrecision.auto,
+      );
+      for (final entry in {0: 3800, 7151: 7200, 20000: 10200}.entries) {
+        await storage.setInt(
+          ServerPrefsKeys.mobiInferMemoryBudgetMb,
+          entry.key,
+        );
+        expect((await loader.load()).mobiInferMemoryBudgetMb, entry.value);
+      }
+    },
+  );
+
   test('persists 256K without changing GPU', () async {
     await loader.save(
       const ServerLaunchSettings(

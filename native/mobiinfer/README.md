@@ -46,18 +46,61 @@ vision projector is omitted. The model is published to the library only after
 the download has been verified. Downloading the package is a separate action
 in the app. No weights are bundled.
 
+## Server config → Hexagon NPU
+
+Stop and restart the server to apply changes. These limits apply to the pinned
+**Qwen4 HQ2 MoE package on SM8850** only, not to arbitrary GGUF or dense models.
+
+- Context is shared with llama.cpp: 512–262144 tokens in 512-token steps,
+  default 4096. Check this setting when switching from a long llama.cpp session.
+  Above 131072 the pinned runtime attempts experimental Flash KV streaming.
+  The helper requires at least 11,000,000,000 bytes of OS-visible physical RAM
+  for this tier. This check mirrors the native RAM tier, not a guarantee that a
+  model will fit. Storage pressure, I/O and driver limits still matter.
+- Target K and V use one MobiInfer-only precision. Auto selects F16 below
+  8192 tokens and Q8_0 from 8192. Explicit F16 is rejected above 32768 instead
+  of permitting an implicit Q8_0 override. Experimental TQ4_0 is TurboQuant,
+  **not** q4_0. It requires K and V head dimensions divisible by 128 (both
+  256 in this bundle). It can affect accuracy. Draft settings are unchanged.
+- The memory budget is a planning input for the expert window, not a process
+  limit: 3800–10200 decimal MB in steps of 100, default 10200. The runtime
+  may adjust the startup budget. Elastic resize stays on. Shared CPU threads
+  set OMP_NUM_THREADS, not the MoE server's internal thread counts.
+- On every launch the helper stages `kv_cache_type.pref` in the directory
+  registered with `nativeSetCacheDir`, never in the verified model directory.
+  Only `f16`, `q8_0` and `tq4_0` are written. Auto removes old overrides.
+  The constructor reads the preference in `load`; read-back and cleanup follow
+  before `prepare`. A failed preference update aborts startup.
+- After preparation `nativeMoeStats` must confirm readiness and context size
+  (legacy non-aligned sizes can round up to a 256-token boundary). Logs report
+  the actual context, startup budget and paging flag. `requestedKV` is **not**
+  a read-back: this JNI version omits KV types. Confirm effective K/V via the
+  native `[android-cfg]` line. The upstream `debug.mobiinfer.kv_type` system
+  property takes precedence; leave it unset for ordinary tests. The package
+  validator continues to reject unverified `runtime.json` overrides.
+
+Pinned sources: [preference reader](https://github.com/IPADS-SAI/Mobiinfer-Android/blob/8bb990f6b4dc683f914ffcb737e8681490f43fdc/Android-App/MobiInfer-Android/app/src/main/cpp/android_prop_bridge.h#L118-L151),
+[MoE KV policy](https://github.com/IPADS-SAI/Mobiinfer-Android/blob/8bb990f6b4dc683f914ffcb737e8681490f43fdc/Android-App/MobiInfer-Android/app/src/main/cpp/moe_runtime.cpp#L1086-L1135),
+[context limits](https://github.com/IPADS-SAI/Mobiinfer-Android/blob/8bb990f6b4dc683f914ffcb737e8681490f43fdc/Android-App/MobiInfer-Android/app/src/main/cpp/moe_memory.h#L270-L314).
+
 ## Device test
 
-1. Start with a context of 4096. The service caps the context at 8192, uses
-   elastic memory management and binds only to 127.0.0.1. It checks the
+1. Start with a context of 4096 and Auto. The service uses elastic memory
+   management and binds only to 127.0.0.1. It checks the
    reported Hexagon backend before and after loading, verifies the requested
    port and reads the model alias from `/v1/models`. A fallback to CPU fails
    startup. Layer placement and speculation are managed by MobiInfer.
-2. Compare a cold request with two fresh chats on the same loaded model.
+2. Check `adb shell getprop debug.mobiinfer.kv_type` is empty. After each
+   restart, check `adb logcat -d | grep -F '[android-cfg]' | tail -1` for
+   `ctx=`, `kv=`, `kv_paged=`, `kv_stream=` and `budget_mb=`. Try Auto
+   at 4096 and 8192, F16 at 32768, Q8_0 and TQ4_0 at 65536, then switch
+   back to Auto. Test 131072 and 262144 only with enough RAM and free
+   storage. Verify an explicit F16 conflict above 32768 blocks startup.
+3. Compare a cold request with two fresh chats on the same loaded model.
    Keep prompts and generation limits comparable. Record first-token latency,
    prefill and decode rates separately. The bundled IQ2 draft can change
    throughput depending on the prompt. Check answer quality too.
-3. Stop the service and start llama.cpp with the original split IQ1_S GGUF.
+4. Stop the service and start llama.cpp with the original split IQ1_S GGUF.
    Check that it can reuse the port. The two quantizations and engines have
    different execution paths. Do not attribute all speed differences to NPU
    hardware alone.
